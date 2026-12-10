@@ -24,7 +24,7 @@
     href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/style.css?v=5" />
+  <link rel="stylesheet" href="/style.css?v=6" />
 </head>
 <body>
 
@@ -566,61 +566,80 @@
         </form>
       </div>
 
-      <!-- تبويب 3: إعداد بوابة الواتساب (للمدير فقط) -->
+      <!-- تبويب 3: إعداد بوابة الواتساب وربط QR (للمدير فقط) -->
       <div id="notifTabGateway" class="notif-tab-panel hidden">
-        <form id="adminWaForm" class="prefs-form">
-          <div class="prefs-card">
-            <div class="prefs-card-head">
-              <strong>⚙️ ربط بوابة الواتساب (للمدير)</strong>
-            </div>
-            <label>
-              <span>نوع المزوّد</span>
-              <select id="waProvider">
-                <option value="none">غير مفعّل</option>
-                <option value="waha">WAHA (Docker — مجاني)</option>
-                <option value="evolution">Evolution API (Docker — مجاني)</option>
-                <option value="meta">Meta WhatsApp Cloud API (رسمي)</option>
-                <option value="webhook">Webhook مخصص (n8n / Make / API)</option>
-              </select>
-            </label>
-            <div id="waUrlGroup">
+        <div class="prefs-card wa-live-card" id="waLiveCard">
+          <div class="prefs-card-head">
+            <strong>📱 ربط رقم الواتساب (مباشر عبر QR)</strong>
+            <span class="wa-status-pill" id="waStatusPill">جاري الفحص...</span>
+          </div>
+          <p class="wa-live-sub" id="waStatusSub">
+            استخدم رقم واتساب مخصص للنظام (إرسال فقط) — افتح واتساب ← الأجهزة المرتبطة ← ربط جهاز وامسح الرمز.
+          </p>
+          <div class="wa-live-actions">
+            <button type="button" id="waShowQrBtn" class="btn-primary btn-sm">إظهار رمز QR للربط</button>
+            <button type="button" id="waRefreshStatusBtn" class="btn-ghost btn-sm">تحديث الحالة</button>
+            <button type="button" id="waLogoutBtn" class="btn-ghost btn-sm hidden" style="color: var(--red);">فصل الرقم</button>
+          </div>
+          <div id="waQrBox" class="wa-qr-box hidden">
+            <img id="waQrImg" alt="رمز QR لربط واتساب" />
+            <small id="waQrHint">امسح الرمز من واتساب ← الأجهزة المرتبطة ← ربط جهاز (يتحدث تلقائياً)</small>
+          </div>
+        </div>
+
+        <details class="wa-advanced-details">
+          <summary>إعدادات متقدمة للبوابة (WAHA / Evolution / Meta / Webhook)</summary>
+          <form id="adminWaForm" class="prefs-form" style="margin-top: 10px;">
+            <div class="prefs-card">
               <label>
-                <span>رابط البوابة (API URL)</span>
-                <input type="url" id="waApiUrl" dir="ltr" placeholder="http://waha:3000 أو https://..." />
+                <span>نوع المزوّد</span>
+                <select id="waProvider">
+                  <option value="waha">WAHA (مفعّل تلقائياً مع Docker)</option>
+                  <option value="evolution">Evolution API (Docker)</option>
+                  <option value="meta">Meta WhatsApp Cloud API (رسمي)</option>
+                  <option value="webhook">Webhook مخصص (n8n / Make / API)</option>
+                  <option value="none">إيقاف بوابة الواتساب</option>
+                </select>
               </label>
-            </div>
-            <div id="waSessionGroup">
-              <label>
-                <span>اسم الجلسة / Instance</span>
-                <input type="text" id="waSession" dir="ltr" placeholder="default" />
-              </label>
-            </div>
-            <div id="waMetaGroup" class="hidden">
-              <label>
-                <span>Phone Number ID (من Meta)</span>
-                <input type="text" id="waPhoneNumberId" dir="ltr" placeholder="123456789012345" />
-              </label>
-              <div class="prefs-grid-2">
+              <div id="waUrlGroup">
                 <label>
-                  <span>اسم القالب (اختياري)</span>
-                  <input type="text" id="waTemplateName" dir="ltr" placeholder="task_reminder" />
-                </label>
-                <label>
-                  <span>لغة القالب</span>
-                  <input type="text" id="waTemplateLang" dir="ltr" value="ar" />
+                  <span>رابط البوابة (API URL)</span>
+                  <input type="url" id="waApiUrl" dir="ltr" placeholder="http://waha:3000" />
                 </label>
               </div>
+              <div id="waSessionGroup">
+                <label>
+                  <span>اسم الجلسة / Instance</span>
+                  <input type="text" id="waSession" dir="ltr" placeholder="default" />
+                </label>
+              </div>
+              <div id="waMetaGroup" class="hidden">
+                <label>
+                  <span>Phone Number ID (من Meta)</span>
+                  <input type="text" id="waPhoneNumberId" dir="ltr" placeholder="123456789012345" />
+                </label>
+                <div class="prefs-grid-2">
+                  <label>
+                    <span>اسم القالب (اختياري)</span>
+                    <input type="text" id="waTemplateName" dir="ltr" placeholder="task_reminder" />
+                  </label>
+                  <label>
+                    <span>لغة القالب</span>
+                    <input type="text" id="waTemplateLang" dir="ltr" value="ar" />
+                  </label>
+                </div>
+              </div>
+              <label>
+                <span>مفتاح API / Access Token <small id="waKeyStatus" style="color: var(--green);"></small></span>
+                <input type="password" id="waApiKey" dir="ltr" placeholder="اتركه فارغاً للإبقاء على المفتاح الحالي" />
+              </label>
             </div>
-            <label>
-              <span>مفتاح API / Access Token <small id="waKeyStatus" style="color: var(--green);"></small></span>
-              <input type="password" id="waApiKey" dir="ltr" placeholder="اتركه فارغاً للإبقاء على المفتاح الحالي" />
-            </label>
-          </div>
-          <div id="waAdminError" class="form-error hidden"></div>
-          <div class="modal-actions">
-            <button type="submit" class="btn-primary">حفظ إعدادات البوابة</button>
-          </div>
-        </form>
+            <div id="waAdminError" class="form-error hidden"></div>
+            <div class="modal-actions">
+              <button type="submit" class="btn-primary">حفظ إعدادات البوابة</button>
+            </div>
+          </form>
+        </details>
       </div>
 
       <div class="modal-actions">
@@ -647,6 +666,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/app.js?v=5"></script>
+  <script src="/app.js?v=6"></script>
 </body>
 </html>

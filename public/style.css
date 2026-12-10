@@ -1968,3 +1968,90 @@ select:focus {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* ============ بطاقة ربط واتساب المباشر (QR) ============ */
+.wa-live-card {
+  margin-bottom: 12px;
+}
+
+.wa-status-pill {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.wa-status-pill.ok {
+  background: var(--green-soft);
+  color: var(--green);
+  border-color: transparent;
+}
+
+.wa-status-pill.warn {
+  background: var(--amber-soft);
+  color: var(--amber);
+  border-color: transparent;
+}
+
+.wa-status-pill.err {
+  background: var(--red-soft);
+  color: var(--red);
+  border-color: transparent;
+}
+
+.wa-live-sub {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.6;
+  margin-bottom: 10px;
+}
+
+.wa-live-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wa-qr-box {
+  margin-top: 14px;
+  padding: 14px;
+  background: #ffffff;
+  border: 1.5px solid var(--border);
+  border-radius: 14px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.wa-qr-box img {
+  width: 220px;
+  height: 220px;
+  max-width: 100%;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.wa-qr-box small {
+  color: #475569;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.wa-advanced-details {
+  margin-top: 8px;
+}
+
+.wa-advanced-details summary {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 6px 4px;
+}

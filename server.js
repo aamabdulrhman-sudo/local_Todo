@@ -1396,6 +1396,131 @@ app.put('/api/admin/whatsapp', authRequired, adminOnly, async (req, res) => {
   }
 });
 
+// ---------- حالة ربط WAHA وعرض رمز QR مباشرة للمدير ----------
+async function wahaFetch(cfg, endpoint, opts = {}) {
+  const base = String(cfg.apiUrl || '').replace(/\/+$/, '');
+  const headers = Object.assign({}, opts.headers || {});
+  if (cfg.apiKey) headers['X-Api-Key'] = cfg.apiKey;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), opts.timeoutMs || 10000);
+  try {
+    return await fetch(`${base}${endpoint}`, {
+      method: opts.method || 'GET',
+      headers,
+      body: opts.body,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+app.get('/api/admin/whatsapp/status', authRequired, adminOnly, async (_req, res) => {
+  try {
+    const cfg = await getWhatsAppConfig();
+    if (!cfg.provider || cfg.provider === 'none') {
+      return res.json({ provider: 'none', status: 'DISABLED', connected: false });
+    }
+    if (cfg.provider !== 'waha') {
+      return res.json({ provider: cfg.provider, status: 'CONFIGURED', connected: true });
+    }
+    if (!cfg.apiUrl) {
+      return res.json({ provider: 'waha', status: 'NOT_CONFIGURED', connected: false });
+    }
+
+    const session = encodeURIComponent(cfg.session || 'default');
+    const r = await wahaFetch(cfg, `/api/sessions/${session}`);
+    if (r.status === 404) {
+      return res.json({ provider: 'waha', status: 'STOPPED', connected: false });
+    }
+    if (!r.ok) {
+      return res.json({ provider: 'waha', status: 'ERROR', connected: false, error: `HTTP ${r.status}` });
+    }
+    const data = await r.json().catch(() => ({}));
+    const st = String(data.status || 'UNKNOWN').toUpperCase();
+    res.json({
+      provider: 'waha',
+      status: st,
+      connected: st === 'WORKING',
+      me: data.me || null,
+    });
+  } catch (e) {
+    res.json({ provider: 'waha', status: 'OFFLINE', connected: false, error: e.message });
+  }
+});
+
+app.post('/api/admin/whatsapp/start', authRequired, adminOnly, async (_req, res) => {
+  try {
+    const cfg = await getWhatsAppConfig();
+    if (cfg.provider !== 'waha' || !cfg.apiUrl) {
+      return res.status(400).json({ error: 'بوابة WAHA غير مفعّلة' });
+    }
+    const sessionName = cfg.session || 'default';
+    const encoded = encodeURIComponent(sessionName);
+
+    let r = await wahaFetch(cfg, `/api/sessions/${encoded}/start`, { method: 'POST' });
+    if (r.status === 404) {
+      r = await wahaFetch(cfg, '/api/sessions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: sessionName, start: true }),
+      });
+    }
+    if (!r.ok && r.status !== 409 && r.status !== 422) {
+      const txt = await r.text().catch(() => '');
+      return res.status(400).json({ error: `تعذر تشغيل جلسة واتساب (${r.status}) ${txt.slice(0, 100)}` });
+    }
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: `تعذر الاتصال بحاوية WAHA: ${e.message}` });
+  }
+});
+
+app.get('/api/admin/whatsapp/qr', authRequired, adminOnly, async (_req, res) => {
+  try {
+    const cfg = await getWhatsAppConfig();
+    if (cfg.provider !== 'waha' || !cfg.apiUrl) {
+      return res.status(400).json({ error: 'بوابة WAHA غير مفعّلة' });
+    }
+    const session = encodeURIComponent(cfg.session || 'default');
+    let r = await wahaFetch(cfg, `/api/${session}/auth/qr`, {
+      headers: { Accept: 'image/png' },
+      timeoutMs: 12000,
+    });
+    if (r.status === 404) {
+      r = await wahaFetch(cfg, `/api/sessions/${session}/auth/qr`, {
+        headers: { Accept: 'image/png' },
+        timeoutMs: 12000,
+      });
+    }
+    const ct = r.headers.get('content-type') || '';
+    if (!r.ok || !ct.includes('image/')) {
+      return res.status(409).json({ error: 'رمز QR غير جاهز بعد — انتظر ثوانٍ ثم أعد المحاولة' });
+    }
+    const buf = Buffer.from(await r.arrayBuffer());
+    res.setHeader('Content-Type', ct);
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.send(buf);
+  } catch (e) {
+    res.status(503).json({ error: `تعذر جلب رمز QR: ${e.message}` });
+  }
+});
+
+app.post('/api/admin/whatsapp/logout', authRequired, adminOnly, async (_req, res) => {
+  try {
+    const cfg = await getWhatsAppConfig();
+    if (cfg.provider !== 'waha' || !cfg.apiUrl) {
+      return res.status(400).json({ error: 'بوابة WAHA غير مفعّلة' });
+    }
+    const session = encodeURIComponent(cfg.session || 'default');
+    await wahaFetch(cfg, `/api/sessions/${session}/logout`, { method: 'POST' }).catch(() => {});
+    await wahaFetch(cfg, `/api/sessions/${session}/stop`, { method: 'POST' }).catch(() => {});
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // ---------- مجدول التذكيرات التلقائي (توقيت مستقل لكل مستخدم + ملخص يومي + ساعات الهدوء) ----------
 let checkingReminders = false;
 
