@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">مكتب</string>
+    <string name="offline_title">تعذر الاتصال بالخادم</string>
+    <string name="offline_desc">تأكد من اتصالك بالإنترنت ثم حاول مرة أخرى.</string>
+    <string name="retry">إعادة المحاولة</string>
+</resources>
