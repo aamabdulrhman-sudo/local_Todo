@@ -34,12 +34,35 @@ const dbRun = (sql, p = []) =>
 
 async function initDb() {
   await dbRun(`CREATE TABLE IF NOT EXISTS users (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    username      TEXT UNIQUE NOT NULL,
-    password_hash TEXT NOT NULL,
-    full_name     TEXT NOT NULL DEFAULT '',
-    role          TEXT NOT NULL DEFAULT 'user',
-    created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+    id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+    username              TEXT UNIQUE NOT NULL,
+    password_hash         TEXT NOT NULL,
+    full_name             TEXT NOT NULL DEFAULT '',
+    role                  TEXT NOT NULL DEFAULT 'user',
+    whatsapp_phone        TEXT NOT NULL DEFAULT '',
+    whatsapp_enabled      INTEGER NOT NULL DEFAULT 0,
+    reminder_lead_minutes INTEGER NOT NULL DEFAULT 0,
+    reminder_timezone     TEXT NOT NULL DEFAULT 'Asia/Riyadh',
+    daily_digest_enabled  INTEGER NOT NULL DEFAULT 0,
+    daily_digest_time     TEXT NOT NULL DEFAULT '09:00',
+    last_digest_date      TEXT NOT NULL DEFAULT '',
+    quiet_hours_enabled   INTEGER NOT NULL DEFAULT 0,
+    quiet_start           TEXT NOT NULL DEFAULT '22:00',
+    quiet_end             TEXT NOT NULL DEFAULT '07:00',
+    notify_shared_tasks   INTEGER NOT NULL DEFAULT 1,
+    created_at            TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+  await dbRun(`CREATE TABLE IF NOT EXISTS app_settings (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+  await dbRun(`CREATE TABLE IF NOT EXISTS task_reminder_deliveries (
+    task_id   INTEGER NOT NULL,
+    user_id   INTEGER NOT NULL,
+    remind_at TEXT NOT NULL,
+    sent_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (task_id, user_id, remind_at)
   )`);
   await dbRun(`CREATE TABLE IF NOT EXISTS task_lists (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -109,6 +132,23 @@ async function migrate() {
   // إلغاء القوائم العامة نهائياً: تحويل أي قائمة عامة سابقة إلى خاصة وضمان عضوية مُنشئها
   await dbRun("UPDATE task_lists SET visibility = 'private' WHERE visibility != 'private'");
   await dbRun('INSERT OR IGNORE INTO list_members (list_id, user_id) SELECT id, created_by FROM task_lists');
+
+  // إضافة أعمدة إعدادات الواتساب وأوقات التذكير للمستخدمين القدامى
+  const userCols = (await dbAll('PRAGMA table_info(users)')).map((c) => c.name);
+  const addUserCol = async (name, def) => {
+    if (!userCols.includes(name)) await dbRun(`ALTER TABLE users ADD COLUMN ${name} ${def}`);
+  };
+  await addUserCol('whatsapp_phone', "TEXT NOT NULL DEFAULT ''");
+  await addUserCol('whatsapp_enabled', 'INTEGER NOT NULL DEFAULT 0');
+  await addUserCol('reminder_lead_minutes', 'INTEGER NOT NULL DEFAULT 0');
+  await addUserCol('reminder_timezone', "TEXT NOT NULL DEFAULT 'Asia/Riyadh'");
+  await addUserCol('daily_digest_enabled', 'INTEGER NOT NULL DEFAULT 0');
+  await addUserCol('daily_digest_time', "TEXT NOT NULL DEFAULT '09:00'");
+  await addUserCol('last_digest_date', "TEXT NOT NULL DEFAULT ''");
+  await addUserCol('quiet_hours_enabled', 'INTEGER NOT NULL DEFAULT 0');
+  await addUserCol('quiet_start', "TEXT NOT NULL DEFAULT '22:00'");
+  await addUserCol('quiet_end', "TEXT NOT NULL DEFAULT '07:00'");
+  await addUserCol('notify_shared_tasks', 'INTEGER NOT NULL DEFAULT 1');
 }
 
 // ---------- إعداد Web Push (VAPID) ----------
@@ -153,7 +193,188 @@ function pushSse(userId, event, data) {
   }
 }
 
-async function notifyUser(userId, { taskId = null, type = 'reminder', title, body = '', url = '/' }) {
+// ---------- أدوات الواتساب وأوقات التذكير الخاصة بكل مستخدم ----------
+const VALID_LEAD_MINUTES = [0, 5, 10, 15, 30, 60, 120, 180, 1440];
+
+function normalizeWhatsAppPhone(raw) {
+  let digits = String(raw || '').replace(/[^\d]/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  // تحويل الرقم السعودي المحلي 05xxxxxxxx تلقائياً إلى 9665xxxxxxxx
+  if (digits.length === 10 && digits.startsWith('05')) {
+    digits = '966' + digits.slice(1);
+  } else if (digits.length === 9 && digits.startsWith('5')) {
+    digits = '966' + digits;
+  }
+  return digits;
+}
+
+function isValidTimeHHMM(val) {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(val || ''));
+}
+
+function isValidTimeZone(tz) {
+  try {
+    Intl.DateTimeFormat('en-US', { timeZone: String(tz) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function getLocalDateTimeParts(date, timeZone) {
+  const tz = isValidTimeZone(timeZone) ? timeZone : 'Asia/Riyadh';
+  const fmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+  const parts = {};
+  for (const p of fmt.formatToParts(date)) parts[p.type] = p.value;
+  const hh = Number(parts.hour || 0);
+  const mm = Number(parts.minute || 0);
+  return {
+    dateStr: `${parts.year}-${parts.month}-${parts.day}`,
+    timeStr: `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`,
+    minutesOfDay: hh * 60 + mm,
+  };
+}
+
+function toMinutesOfDay(hhmm) {
+  const [h, m] = String(hhmm || '00:00').split(':').map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+function isInQuietHours(user, now = new Date()) {
+  if (!user || !user.quiet_hours_enabled) return false;
+  if (!isValidTimeHHMM(user.quiet_start) || !isValidTimeHHMM(user.quiet_end)) return false;
+  const { minutesOfDay } = getLocalDateTimeParts(now, user.reminder_timezone);
+  const start = toMinutesOfDay(user.quiet_start);
+  const end = toMinutesOfDay(user.quiet_end);
+  if (start === end) return false;
+  if (start < end) {
+    return minutesOfDay >= start && minutesOfDay < end;
+  }
+  // امتداد ليلي مثل 22:00 حتى 07:00
+  return minutesOfDay >= start || minutesOfDay < end;
+}
+
+async function getWhatsAppConfig() {
+  const rows = await dbAll("SELECT key, value FROM app_settings WHERE key LIKE 'whatsapp_%'");
+  const map = {};
+  for (const r of rows) map[r.key] = r.value;
+  return {
+    provider: map.whatsapp_provider || process.env.WHATSAPP_PROVIDER || 'none',
+    apiUrl: map.whatsapp_api_url || process.env.WHATSAPP_API_URL || '',
+    apiKey: map.whatsapp_api_key || process.env.WHATSAPP_API_KEY || '',
+    session: map.whatsapp_session || process.env.WHATSAPP_SESSION || 'default',
+    phoneNumberId: map.whatsapp_phone_number_id || process.env.WHATSAPP_PHONE_NUMBER_ID || '',
+    templateName: map.whatsapp_template_name || process.env.WHATSAPP_TEMPLATE_NAME || '',
+    templateLang: map.whatsapp_template_lang || process.env.WHATSAPP_TEMPLATE_LANG || 'ar',
+  };
+}
+
+async function setAppSetting(key, value) {
+  await dbRun(
+    `INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, datetime('now'))
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`,
+    [key, String(value ?? '')]
+  );
+}
+
+async function sendWhatsAppMessage(phone, text) {
+  const cleanPhone = normalizeWhatsAppPhone(phone);
+  if (!cleanPhone || cleanPhone.length < 9) {
+    return { ok: false, reason: 'invalid_phone', error: 'رقم الواتساب غير صالح' };
+  }
+  const cfg = await getWhatsAppConfig();
+  if (!cfg.provider || cfg.provider === 'none') {
+    return { ok: false, reason: 'not_configured', error: 'بوابة الواتساب غير مُعدّة من قِبل المدير بعد' };
+  }
+
+  try {
+    let url = '';
+    let headers = { 'Content-Type': 'application/json' };
+    let payload = {};
+
+    if (cfg.provider === 'waha') {
+      if (!cfg.apiUrl) return { ok: false, error: 'رابط WAHA غير محدد' };
+      url = cfg.apiUrl.replace(/\/+$/, '') + '/api/sendText';
+      if (cfg.apiKey) headers['X-Api-Key'] = cfg.apiKey;
+      payload = { session: cfg.session || 'default', chatId: `${cleanPhone}@c.us`, text };
+    } else if (cfg.provider === 'evolution') {
+      if (!cfg.apiUrl) return { ok: false, error: 'رابط Evolution API غير محدد' };
+      const instance = encodeURIComponent(cfg.session || 'maktab');
+      url = cfg.apiUrl.replace(/\/+$/, '') + `/message/sendText/${instance}`;
+      if (cfg.apiKey) headers['apikey'] = cfg.apiKey;
+      payload = { number: cleanPhone, text };
+    } else if (cfg.provider === 'meta') {
+      if (!cfg.phoneNumberId || !cfg.apiKey) {
+        return { ok: false, error: 'معرّف الرقم أو رمز الوصول لـ Meta Cloud API ناقص' };
+      }
+      url = `https://graph.facebook.com/v21.0/${encodeURIComponent(cfg.phoneNumberId)}/messages`;
+      headers['Authorization'] = `Bearer ${cfg.apiKey}`;
+      if (cfg.templateName) {
+        payload = {
+          messaging_product: 'whatsapp',
+          to: cleanPhone,
+          type: 'template',
+          template: {
+            name: cfg.templateName,
+            language: { code: cfg.templateLang || 'ar' },
+            components: [
+              {
+                type: 'body',
+                parameters: [{ type: 'text', text: text.replace(/\n+/g, ' — ').slice(0, 900) }],
+              },
+            ],
+          },
+        };
+      } else {
+        payload = {
+          messaging_product: 'whatsapp',
+          to: cleanPhone,
+          type: 'text',
+          text: { body: text },
+        };
+      }
+    } else if (cfg.provider === 'webhook') {
+      if (!cfg.apiUrl) return { ok: false, error: 'رابط Webhook غير محدد' };
+      url = cfg.apiUrl;
+      if (cfg.apiKey) headers['Authorization'] = `Bearer ${cfg.apiKey}`;
+      payload = { phone: cleanPhone, text, app: 'todo-office' };
+    } else {
+      return { ok: false, error: 'مزوّد واتساب غير معروف' };
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => '');
+      return { ok: false, error: `رفضت بوابة الواتساب الطلب (${resp.status}) ${errText.slice(0, 120)}` };
+    }
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: `تعذر الاتصال ببوابة الواتساب: ${e.message}` };
+  }
+}
+
+async function notifyUser(
+  userId,
+  { taskId = null, type = 'reminder', title, body = '', url = '/', sendWhatsApp = true, whatsappText = null }
+) {
   const uid = Number(userId);
   const r = await dbRun(
     'INSERT INTO notifications (user_id, task_id, type, title, body) VALUES (?, ?, ?, ?, ?)',
@@ -195,7 +416,24 @@ async function notifyUser(userId, { taskId = null, type = 'reminder', title, bod
       })
     );
   }
-  return { notif, pushSent, pushTotal };
+
+  // 3) إرسال عبر الواتساب تلقائياً إذا فعّله المستخدم وأضاف رقمه
+  let whatsappSent = false;
+  if (sendWhatsApp) {
+    try {
+      const user = await dbGet(
+        'SELECT whatsapp_phone, whatsapp_enabled FROM users WHERE id = ?',
+        [uid]
+      );
+      if (user && user.whatsapp_enabled && user.whatsapp_phone) {
+        const msg = whatsappText || `${notif.title}\n${notif.body}\n\n🔗 https://mydo.aaam.sa`;
+        const waRes = await sendWhatsAppMessage(user.whatsapp_phone, msg);
+        whatsappSent = !!waRes.ok;
+      }
+    } catch {}
+  }
+
+  return { notif, pushSent, pushTotal, whatsappSent };
 }
 
 async function getListRecipientIds(listId, excludeUserId = null) {
@@ -231,11 +469,18 @@ async function getUpcomingRemindersForUser(userId, role) {
     params = [userId, userId, userId];
   }
   const rows = await dbAll(sql, params);
+  const u = await dbGet('SELECT reminder_lead_minutes FROM users WHERE id = ?', [userId]);
+  const leadMs = Number((u && u.reminder_lead_minutes) || 0) * 60 * 1000;
   const now = Date.now();
-  return rows.filter((r) => {
-    const ms = Date.parse(r.remind_at);
-    return !Number.isNaN(ms) && ms > now;
-  });
+  return rows
+    .map((r) => {
+      const ms = Date.parse(r.remind_at);
+      if (Number.isNaN(ms)) return null;
+      const effectiveMs = ms - leadMs;
+      if (effectiveMs <= now) return null;
+      return { ...r, remind_at: new Date(effectiveMs).toISOString() };
+    })
+    .filter(Boolean);
 }
 
 function normalizeRemindAt(val) {
@@ -472,6 +717,7 @@ app.delete('/api/users/:id', authRequired, adminOnly, async (req, res) => {
     await dbRun('DELETE FROM list_members WHERE user_id = ?', [id]);
     await dbRun('DELETE FROM push_subscriptions WHERE user_id = ?', [id]);
     await dbRun('DELETE FROM notifications WHERE user_id = ?', [id]);
+    await dbRun('DELETE FROM task_reminder_deliveries WHERE user_id = ?', [id]);
     // قوائم خاصة أنشأها المستخدم تُحذف
     const own = await dbAll('SELECT id FROM task_lists WHERE created_by = ? AND visibility = ?', [id, 'private']);
     for (const l of own) {
@@ -725,19 +971,26 @@ app.post('/api/tasks', authRequired, async (req, res) => {
       [r.id]
     );
 
-    // إشعار أعضاء القائمة المشتركة بإضافة مهمة جديدة
+    // إشعار أعضاء القائمة المشتركة بإضافة مهمة جديدة (مع احترام تفضيل كل عضو وساعات الهدوء)
     if (sharedList) {
       const actor = task.owner_name || task.owner_username || req.user.username;
       const recipients = await getListRecipientIds(sharedList.id, req.user.id);
       Promise.all(
-        recipients.map((uid) =>
-          notifyUser(uid, {
+        recipients.map(async (uid) => {
+          const u = await dbGet(
+            'SELECT notify_shared_tasks, quiet_hours_enabled, quiet_start, quiet_end, reminder_timezone FROM users WHERE id = ?',
+            [uid]
+          );
+          if (!u || !u.notify_shared_tasks) return;
+          const quiet = isInQuietHours(u);
+          await notifyUser(uid, {
             taskId: task.id,
             type: 'task_added',
             title: `مهمة جديدة في "${sharedList.name}"`,
             body: `${actor}: ${task.title}`,
-          })
-        )
+            sendWhatsApp: !quiet,
+          });
+        })
       ).catch(() => {});
     }
 
@@ -987,25 +1240,231 @@ app.delete('/api/notifications/:id', authRequired, async (req, res) => {
   }
 });
 
-// ---------- مجدول التذكيرات التلقائي ----------
+// ---------- إعدادات الواتساب وأوقات التذكير لكل مستخدم ----------
+app.get('/api/settings/reminders', authRequired, async (req, res) => {
+  try {
+    const u = await dbGet(
+      `SELECT whatsapp_phone, whatsapp_enabled, reminder_lead_minutes, reminder_timezone,
+              daily_digest_enabled, daily_digest_time, quiet_hours_enabled, quiet_start, quiet_end,
+              notify_shared_tasks
+       FROM users WHERE id = ?`,
+      [req.user.id]
+    );
+    const waCfg = await getWhatsAppConfig();
+    res.json({
+      settings: {
+        whatsappPhone: u.whatsapp_phone || '',
+        whatsappEnabled: !!u.whatsapp_enabled,
+        reminderLeadMinutes: Number(u.reminder_lead_minutes || 0),
+        reminderTimezone: u.reminder_timezone || 'Asia/Riyadh',
+        dailyDigestEnabled: !!u.daily_digest_enabled,
+        dailyDigestTime: u.daily_digest_time || '09:00',
+        quietHoursEnabled: !!u.quiet_hours_enabled,
+        quietStart: u.quiet_start || '22:00',
+        quietEnd: u.quiet_end || '07:00',
+        notifySharedTasks: u.notify_shared_tasks !== 0,
+      },
+      whatsappGatewayReady: !!(waCfg.provider && waCfg.provider !== 'none'),
+      whatsappProvider: waCfg.provider || 'none',
+    });
+  } catch {
+    res.status(500).json({ error: 'خطأ في الخادم' });
+  }
+});
+
+app.put('/api/settings/reminders', authRequired, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const phone = normalizeWhatsAppPhone(b.whatsappPhone);
+    const whatsappEnabled = b.whatsappEnabled ? 1 : 0;
+    if (whatsappEnabled && (!phone || phone.length < 9)) {
+      return res.status(400).json({ error: 'أدخل رقم واتساب صحيح مع رمز الدولة (مثال: 9665xxxxxxxx)' });
+    }
+    const lead = Number(b.reminderLeadMinutes || 0);
+    if (!VALID_LEAD_MINUTES.includes(lead)) {
+      return res.status(400).json({ error: 'قيمة التذكير المسبق غير صالحة' });
+    }
+    const tz = isValidTimeZone(b.reminderTimezone) ? String(b.reminderTimezone) : 'Asia/Riyadh';
+    const dailyEnabled = b.dailyDigestEnabled ? 1 : 0;
+    const dailyTime = isValidTimeHHMM(b.dailyDigestTime) ? String(b.dailyDigestTime) : '09:00';
+    const quietEnabled = b.quietHoursEnabled ? 1 : 0;
+    const quietStart = isValidTimeHHMM(b.quietStart) ? String(b.quietStart) : '22:00';
+    const quietEnd = isValidTimeHHMM(b.quietEnd) ? String(b.quietEnd) : '07:00';
+    const notifyShared = b.notifySharedTasks === false ? 0 : 1;
+
+    await dbRun(
+      `UPDATE users
+       SET whatsapp_phone = ?, whatsapp_enabled = ?, reminder_lead_minutes = ?, reminder_timezone = ?,
+           daily_digest_enabled = ?, daily_digest_time = ?, quiet_hours_enabled = ?,
+           quiet_start = ?, quiet_end = ?, notify_shared_tasks = ?
+       WHERE id = ?`,
+      [
+        phone,
+        whatsappEnabled,
+        lead,
+        tz,
+        dailyEnabled,
+        dailyTime,
+        quietEnabled,
+        quietStart,
+        quietEnd,
+        notifyShared,
+        req.user.id,
+      ]
+    );
+
+    res.json({
+      ok: true,
+      settings: {
+        whatsappPhone: phone,
+        whatsappEnabled: !!whatsappEnabled,
+        reminderLeadMinutes: lead,
+        reminderTimezone: tz,
+        dailyDigestEnabled: !!dailyEnabled,
+        dailyDigestTime: dailyTime,
+        quietHoursEnabled: !!quietEnabled,
+        quietStart,
+        quietEnd,
+        notifySharedTasks: !!notifyShared,
+      },
+    });
+  } catch {
+    res.status(500).json({ error: 'خطأ في الخادم' });
+  }
+});
+
+app.post('/api/whatsapp/test', authRequired, async (req, res) => {
+  try {
+    const u = await dbGet('SELECT full_name, username, whatsapp_phone FROM users WHERE id = ?', [
+      req.user.id,
+    ]);
+    const targetPhone = normalizeWhatsAppPhone((req.body && req.body.whatsappPhone) || u.whatsapp_phone);
+    if (!targetPhone || targetPhone.length < 9) {
+      return res.status(400).json({ error: 'أدخل رقم واتساب صحيح أولاً' });
+    }
+    const name = u.full_name || u.username;
+    const text = `⏰ رسالة تجريبية — مكتب\nأهلاً ${name}، تم ربط إشعارات وتذكيرات الواتساب لحسابك بنجاح ✅\n\n🔗 https://mydo.aaam.sa`;
+    const result = await sendWhatsAppMessage(targetPhone, text);
+    if (!result.ok) {
+      return res.status(400).json({ error: result.error || 'فشل إرسال الرسالة التجريبية' });
+    }
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ error: 'خطأ في الخادم' });
+  }
+});
+
+// ---------- إعداد بوابة الواتساب (للمدير فقط) ----------
+app.get('/api/admin/whatsapp', authRequired, adminOnly, async (_req, res) => {
+  try {
+    const cfg = await getWhatsAppConfig();
+    res.json({
+      config: {
+        provider: cfg.provider,
+        apiUrl: cfg.apiUrl,
+        apiKeySet: !!cfg.apiKey,
+        session: cfg.session,
+        phoneNumberId: cfg.phoneNumberId,
+        templateName: cfg.templateName,
+        templateLang: cfg.templateLang,
+      },
+    });
+  } catch {
+    res.status(500).json({ error: 'خطأ في الخادم' });
+  }
+});
+
+app.put('/api/admin/whatsapp', authRequired, adminOnly, async (req, res) => {
+  try {
+    const b = req.body || {};
+    const allowed = ['none', 'waha', 'evolution', 'meta', 'webhook'];
+    const provider = allowed.includes(b.provider) ? b.provider : 'none';
+    await setAppSetting('whatsapp_provider', provider);
+    await setAppSetting('whatsapp_api_url', String(b.apiUrl || '').trim());
+    if (b.apiKey !== undefined && String(b.apiKey).trim() !== '') {
+      await setAppSetting('whatsapp_api_key', String(b.apiKey).trim());
+    } else if (b.clearApiKey) {
+      await setAppSetting('whatsapp_api_key', '');
+    }
+    await setAppSetting('whatsapp_session', String(b.session || 'default').trim() || 'default');
+    await setAppSetting('whatsapp_phone_number_id', String(b.phoneNumberId || '').trim());
+    await setAppSetting('whatsapp_template_name', String(b.templateName || '').trim());
+    await setAppSetting('whatsapp_template_lang', String(b.templateLang || 'ar').trim() || 'ar');
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ error: 'خطأ في الخادم' });
+  }
+});
+
+// ---------- مجدول التذكيرات التلقائي (توقيت مستقل لكل مستخدم + ملخص يومي + ساعات الهدوء) ----------
 let checkingReminders = false;
+
+async function checkDailyDigests(now) {
+  const users = await dbAll(
+    `SELECT id, full_name, username, whatsapp_phone, whatsapp_enabled, reminder_timezone,
+            daily_digest_time, last_digest_date, quiet_hours_enabled, quiet_start, quiet_end
+     FROM users WHERE daily_digest_enabled = 1`
+  );
+
+  for (const u of users) {
+    if (isInQuietHours(u, now)) continue;
+    const local = getLocalDateTimeParts(now, u.reminder_timezone);
+    if (u.last_digest_date === local.dateStr) continue;
+    if (local.minutesOfDay < toMinutesOfDay(u.daily_digest_time || '09:00')) continue;
+
+    // جلب المهام المستحقة اليوم أو المتأخرة لهذا المستخدم
+    const tasks = await dbAll(
+      `SELECT t.title, t.due_date, l.name AS list_name
+       FROM tasks t LEFT JOIN task_lists l ON l.id = t.list_id
+       WHERE t.status != 'done'
+         AND t.due_date IS NOT NULL AND t.due_date <= ?
+         AND (
+           (t.list_id IS NULL AND t.owner_id = ?)
+           OR l.created_by = ?
+           OR EXISTS (SELECT 1 FROM list_members m WHERE m.list_id = t.list_id AND m.user_id = ?)
+         )
+       ORDER BY t.due_date ASC LIMIT 10`,
+      [local.dateStr, u.id, u.id, u.id]
+    );
+
+    // سجّل يوم الإرسال حتى لا يتكرر اليوم
+    await dbRun('UPDATE users SET last_digest_date = ? WHERE id = ?', [local.dateStr, u.id]);
+    if (!tasks.length) continue;
+
+    const lines = tasks.slice(0, 5).map((t) => {
+      const tag = t.due_date < local.dateStr ? '⚠️ متأخرة' : '📅 اليوم';
+      return `• ${t.title}${t.list_name ? ` (${t.list_name})` : ''} — ${tag}`;
+    });
+    const extra = tasks.length > 5 ? `\n+ ${tasks.length - 5} مهام أخرى` : '';
+    const title = `📋 ملخص مهامك اليوم (${tasks.length})`;
+    const body = lines.join('\n') + extra;
+
+    await notifyUser(u.id, {
+      type: 'digest',
+      title,
+      body,
+      whatsappText: `${title}\n${body}\n\n🔗 https://mydo.aaam.sa`,
+    }).catch(() => {});
+  }
+}
 
 async function checkDueReminders() {
   if (checkingReminders) return;
   checkingReminders = true;
   try {
+    const nowDate = new Date();
+    const now = nowDate.getTime();
+
+    // 1) تذكيرات المهام المجدولة — بتوقيت مستقل لكل مستخدم (حسب التذكير المسبق وساعات عدم الإزعاج)
     const pending = await dbAll(
       `SELECT t.*, l.name AS list_name
        FROM tasks t LEFT JOIN task_lists l ON l.id = t.list_id
        WHERE t.remind_at IS NOT NULL AND t.reminded = 0 AND t.status != 'done'`
     );
-    const now = Date.now();
+
     for (const t of pending) {
       const dueMs = Date.parse(t.remind_at);
-      if (Number.isNaN(dueMs) || dueMs > now) continue;
-
-      const updated = await dbRun('UPDATE tasks SET reminded = 1 WHERE id = ? AND reminded = 0', [t.id]);
-      if (!updated.changes) continue;
+      if (Number.isNaN(dueMs)) continue;
 
       let recipients = [t.owner_id];
       if (t.list_id) {
@@ -1013,16 +1472,62 @@ async function checkDueReminders() {
         recipients = [...new Set([t.owner_id, ...listRecipients])];
       }
 
-      const body = t.list_name ? `${t.title} — (${t.list_name})` : t.title;
+      let allDelivered = true;
       for (const uid of recipients) {
+        const already = await dbGet(
+          'SELECT 1 FROM task_reminder_deliveries WHERE task_id = ? AND user_id = ? AND remind_at = ?',
+          [t.id, uid, t.remind_at]
+        );
+        if (already) continue;
+
+        const u = await dbGet(
+          `SELECT id, reminder_lead_minutes, reminder_timezone, quiet_hours_enabled, quiet_start, quiet_end
+           FROM users WHERE id = ?`,
+          [uid]
+        );
+        if (!u) continue;
+
+        const leadMin = Number(u.reminder_lead_minutes || 0);
+        const userTriggerMs = dueMs - leadMin * 60 * 1000;
+        if (userTriggerMs > now) {
+          allDelivered = false;
+          continue;
+        }
+        if (isInQuietHours(u, nowDate)) {
+          allDelivered = false;
+          continue;
+        }
+
+        const ins = await dbRun(
+          'INSERT OR IGNORE INTO task_reminder_deliveries (task_id, user_id, remind_at) VALUES (?, ?, ?)',
+          [t.id, uid, t.remind_at]
+        );
+        if (!ins.changes) continue;
+
+        const leadNote =
+          leadMin > 0 && now < dueMs
+            ? leadMin >= 60
+              ? ` (قبل الموعد بـ ${Math.round(leadMin / 60)} ساعة)`
+              : ` (قبل الموعد بـ ${leadMin} دقيقة)`
+            : '';
+        const title = `⏰ تذكير بمهمة${leadNote}`;
+        const body = t.list_name ? `${t.title} — (${t.list_name})` : t.title;
         await notifyUser(uid, {
           taskId: t.id,
           type: 'reminder',
-          title: '⏰ تذكير بمهمة',
+          title,
           body,
+          whatsappText: `${title}\nالمهمة: ${t.title}${t.list_name ? `\nالقائمة: ${t.list_name}` : ''}\n\n🔗 https://mydo.aaam.sa`,
         }).catch(() => {});
       }
+
+      if (allDelivered && dueMs <= now) {
+        await dbRun('UPDATE tasks SET reminded = 1 WHERE id = ? AND remind_at = ?', [t.id, t.remind_at]);
+      }
     }
+
+    // 2) التذكير اليومي المخصص لكل مستخدم حسب ساعته ومنطقته الزمنية
+    await checkDailyDigests(nowDate);
   } catch (e) {
     console.error('Reminder scheduler error:', e.message);
   } finally {

@@ -1857,3 +1857,114 @@ select:focus {
     border-radius: 20px;
   }
 }
+
+
+/* ============ تبويبات وإعدادات الواتساب وأوقات التذكير ============ */
+.modal-tabs {
+  display: flex;
+  gap: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 4px;
+  margin-bottom: 14px;
+}
+
+.modal-tab {
+  flex: 1;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+  padding: 8px 10px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.modal-tab.active {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: var(--shadow);
+}
+
+.prefs-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.prefs-card {
+  background: var(--surface-2);
+  border: 1.5px solid var(--border);
+  border-radius: 15px;
+  padding: 13px;
+}
+
+.prefs-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 13.5px;
+}
+
+.prefs-notice {
+  background: var(--amber-soft);
+  color: var(--amber);
+  border: 1px solid color-mix(in srgb, var(--amber) 30%, transparent);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.prefs-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.prefs-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 8px 0;
+  flex-wrap: wrap;
+}
+
+.switch-row {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 8px;
+  margin: 0 !important;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.switch-row input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.time-input {
+  width: auto !important;
+  min-width: 115px;
+  padding: 6px 10px !important;
+  font-size: 13px !important;
+}
+
+@media (max-width: 860px) {
+  .prefs-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}

@@ -213,6 +213,7 @@ function enterApp(user) {
   if ($('#roleBadge')) $('#roleBadge').classList.toggle('hidden', user.role !== 'admin');
   if ($('#drawerRoleBadge')) $('#drawerRoleBadge').classList.toggle('hidden', user.role !== 'admin');
   if ($('#adminSection')) $('#adminSection').classList.toggle('hidden', user.role !== 'admin');
+  if ($('#adminWaTabBtn')) $('#adminWaTabBtn').classList.toggle('hidden', user.role !== 'admin');
   show('#view-app');
   closeDrawer();
   loadLists();
@@ -1434,7 +1435,145 @@ window.onAndroidNotificationPermission = () => {
   loadNotifications();
 };
 
+function switchNotifTab(tab) {
+  document.querySelectorAll('#notifTabs .modal-tab').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tab === tab);
+  });
+  if ($('#notifTabInbox')) $('#notifTabInbox').classList.toggle('hidden', tab !== 'inbox');
+  if ($('#notifTabPrefs')) $('#notifTabPrefs').classList.toggle('hidden', tab !== 'prefs');
+  if ($('#notifTabGateway')) $('#notifTabGateway').classList.toggle('hidden', tab !== 'gateway');
+  if (tab === 'prefs') loadReminderPrefs();
+  if (tab === 'gateway' && me && me.role === 'admin') loadAdminWaConfig();
+}
+
+document.querySelectorAll('#notifTabs .modal-tab').forEach((btn) => {
+  btn.addEventListener('click', () => switchNotifTab(btn.dataset.tab));
+});
+
+function toggleQuietInputs() {
+  const enabled = $('#prefQuietEnabled') && $('#prefQuietEnabled').checked;
+  if ($('#quietHoursRow')) $('#quietHoursRow').style.opacity = enabled ? '1' : '0.45';
+}
+
+function toggleDailyInput() {
+  const enabled = $('#prefDailyEnabled') && $('#prefDailyEnabled').checked;
+  if ($('#prefDailyTime')) $('#prefDailyTime').disabled = !enabled;
+}
+
+on('#prefQuietEnabled', 'change', toggleQuietInputs);
+on('#prefDailyEnabled', 'change', toggleDailyInput);
+
+async function loadReminderPrefs() {
+  try {
+    const data = await api('/api/settings/reminders');
+    const s = data.settings || {};
+    if ($('#prefWaEnabled')) $('#prefWaEnabled').checked = !!s.whatsappEnabled;
+    if ($('#prefWaPhone')) $('#prefWaPhone').value = s.whatsappPhone || '';
+    if ($('#prefLeadMinutes')) $('#prefLeadMinutes').value = String(s.reminderLeadMinutes || 0);
+    if ($('#prefTimezone')) $('#prefTimezone').value = s.reminderTimezone || 'Asia/Riyadh';
+    if ($('#prefDailyEnabled')) $('#prefDailyEnabled').checked = !!s.dailyDigestEnabled;
+    if ($('#prefDailyTime')) $('#prefDailyTime').value = s.dailyDigestTime || '09:00';
+    if ($('#prefQuietEnabled')) $('#prefQuietEnabled').checked = !!s.quietHoursEnabled;
+    if ($('#prefQuietStart')) $('#prefQuietStart').value = s.quietStart || '22:00';
+    if ($('#prefQuietEnd')) $('#prefQuietEnd').value = s.quietEnd || '07:00';
+    if ($('#prefNotifyShared')) $('#prefNotifyShared').checked = s.notifySharedTasks !== false;
+    if ($('#waGatewayNotice')) $('#waGatewayNotice').classList.toggle('hidden', !!data.whatsappGatewayReady);
+    toggleQuietInputs();
+    toggleDailyInput();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+on('#reminderPrefsForm', 'submit', async (e) => {
+  e.preventDefault();
+  const errEl = $('#prefsError');
+  hideFormError(errEl);
+  const body = {
+    whatsappEnabled: $('#prefWaEnabled').checked,
+    whatsappPhone: $('#prefWaPhone').value.trim(),
+    reminderLeadMinutes: Number($('#prefLeadMinutes').value || 0),
+    reminderTimezone: $('#prefTimezone').value,
+    dailyDigestEnabled: $('#prefDailyEnabled').checked,
+    dailyDigestTime: $('#prefDailyTime').value || '09:00',
+    quietHoursEnabled: $('#prefQuietEnabled').checked,
+    quietStart: $('#prefQuietStart').value || '22:00',
+    quietEnd: $('#prefQuietEnd').value || '07:00',
+    notifySharedTasks: $('#prefNotifyShared').checked,
+  };
+  try {
+    const res = await api('/api/settings/reminders', { method: 'PUT', body });
+    if (res.settings && $('#prefWaPhone')) $('#prefWaPhone').value = res.settings.whatsappPhone || '';
+    toast('تم حفظ إعدادات التذكير والواتساب ✓');
+    loadNotifications();
+  } catch (err) {
+    showFormError(errEl, err.message);
+  }
+});
+
+on('#testWaBtn', 'click', async () => {
+  const errEl = $('#prefsError');
+  hideFormError(errEl);
+  const phone = ($('#prefWaPhone') && $('#prefWaPhone').value.trim()) || '';
+  if (!phone) return showFormError(errEl, 'أدخل رقم الواتساب أولاً قبل التجربة');
+  try {
+    await api('/api/whatsapp/test', { method: 'POST', body: { whatsappPhone: phone } });
+    toast('تم إرسال رسالة الواتساب التجريبية ✅');
+  } catch (err) {
+    showFormError(errEl, err.message);
+  }
+});
+
+function updateAdminWaProviderFields() {
+  const p = ($('#waProvider') && $('#waProvider').value) || 'none';
+  if ($('#waUrlGroup')) $('#waUrlGroup').classList.toggle('hidden', p === 'none' || p === 'meta');
+  if ($('#waSessionGroup')) $('#waSessionGroup').classList.toggle('hidden', p !== 'waha' && p !== 'evolution');
+  if ($('#waMetaGroup')) $('#waMetaGroup').classList.toggle('hidden', p !== 'meta');
+}
+
+on('#waProvider', 'change', updateAdminWaProviderFields);
+
+async function loadAdminWaConfig() {
+  try {
+    const { config } = await api('/api/admin/whatsapp');
+    if ($('#waProvider')) $('#waProvider').value = config.provider || 'none';
+    if ($('#waApiUrl')) $('#waApiUrl').value = config.apiUrl || '';
+    if ($('#waSession')) $('#waSession').value = config.session || 'default';
+    if ($('#waPhoneNumberId')) $('#waPhoneNumberId').value = config.phoneNumberId || '';
+    if ($('#waTemplateName')) $('#waTemplateName').value = config.templateName || '';
+    if ($('#waTemplateLang')) $('#waTemplateLang').value = config.templateLang || 'ar';
+    if ($('#waApiKey')) $('#waApiKey').value = '';
+    if ($('#waKeyStatus')) $('#waKeyStatus').textContent = config.apiKeySet ? '(محفوظ ✓)' : '';
+    updateAdminWaProviderFields();
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+on('#adminWaForm', 'submit', async (e) => {
+  e.preventDefault();
+  const errEl = $('#waAdminError');
+  hideFormError(errEl);
+  const body = {
+    provider: $('#waProvider').value,
+    apiUrl: $('#waApiUrl').value.trim(),
+    session: $('#waSession').value.trim(),
+    phoneNumberId: $('#waPhoneNumberId').value.trim(),
+    templateName: $('#waTemplateName').value.trim(),
+    templateLang: $('#waTemplateLang').value.trim() || 'ar',
+    apiKey: $('#waApiKey').value.trim(),
+  };
+  try {
+    await api('/api/admin/whatsapp', { method: 'PUT', body });
+    toast('تم حفظ إعدادات بوابة الواتساب ✓');
+    loadAdminWaConfig();
+  } catch (err) {
+    showFormError(errEl, err.message);
+  }
+});
+
 $('#notifBtn').addEventListener('click', () => {
+  switchNotifTab('inbox');
   openModal('notifModal');
   loadNotifications();
   refreshPushStatus(false);

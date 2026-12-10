@@ -24,7 +24,7 @@
     href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/style.css?v=4" />
+  <link rel="stylesheet" href="/style.css?v=5" />
 </head>
 <body>
 
@@ -432,7 +432,7 @@
     </div>
   </div>
 
-  <!-- ============ نافذة الإشعارات والتذكيرات ============ -->
+  <!-- ============ نافذة الإشعارات وإعدادات التذكير والواتساب ============ -->
   <div id="notifModal" class="modal-overlay hidden">
     <div class="modal notif-modal">
       <div class="modal-head">
@@ -442,22 +442,186 @@
         </button>
       </div>
 
-      <div class="notif-status-card">
-        <div class="notif-status-info">
-          <strong id="pushStatusTitle">إشعارات الجهاز</strong>
-          <small id="pushStatusDesc">فعّل الإشعارات لتصلك التذكيرات حتى عند إغلاق التطبيق</small>
-        </div>
-        <div class="notif-status-actions">
-          <button type="button" id="enablePushBtn" class="btn-primary btn-sm">تفعيل</button>
-          <button type="button" id="testPushBtn" class="btn-ghost btn-sm">تجربة</button>
-        </div>
+      <div class="modal-tabs" id="notifTabs">
+        <button type="button" class="modal-tab active" data-tab="inbox">الإشعارات</button>
+        <button type="button" class="modal-tab" data-tab="prefs">التذكير والواتساب</button>
+        <button type="button" class="modal-tab hidden" id="adminWaTabBtn" data-tab="gateway">بوابة واتساب</button>
       </div>
 
-      <div class="notif-list-head">
-        <span>آخر الإشعارات</span>
-        <button type="button" id="markAllReadBtn" class="text-btn">تحديد الكل كمقروء</button>
+      <!-- تبويب 1: قائمة الإشعارات وإشعارات الجهاز -->
+      <div id="notifTabInbox" class="notif-tab-panel">
+        <div class="notif-status-card">
+          <div class="notif-status-info">
+            <strong id="pushStatusTitle">إشعارات الجهاز</strong>
+            <small id="pushStatusDesc">فعّل الإشعارات لتصلك التذكيرات حتى عند إغلاق التطبيق</small>
+          </div>
+          <div class="notif-status-actions">
+            <button type="button" id="enablePushBtn" class="btn-primary btn-sm">تفعيل</button>
+            <button type="button" id="testPushBtn" class="btn-ghost btn-sm">تجربة</button>
+          </div>
+        </div>
+
+        <div class="notif-list-head">
+          <span>آخر الإشعارات</span>
+          <button type="button" id="markAllReadBtn" class="text-btn">تحديد الكل كمقروء</button>
+        </div>
+        <div id="notifList" class="notif-list"></div>
       </div>
-      <div id="notifList" class="notif-list"></div>
+
+      <!-- تبويب 2: إعدادات الواتساب وأوقات التذكير الخاصة بكل مستخدم -->
+      <div id="notifTabPrefs" class="notif-tab-panel hidden">
+        <form id="reminderPrefsForm" class="prefs-form">
+          <div id="waGatewayNotice" class="prefs-notice hidden">
+            تنبيه: لم يقم المدير بربط بوابة الواتساب بعد — يمكنك حفظ رقمك الآن وسيبدأ الإرسال فور تفعيل البوابة.
+          </div>
+
+          <div class="prefs-card">
+            <div class="prefs-card-head">
+              <strong>📱 تذكيرات الواتساب</strong>
+              <label class="switch-row">
+                <input type="checkbox" id="prefWaEnabled" />
+                <span>تفعيل</span>
+              </label>
+            </div>
+            <label>
+              <span>رقم الواتساب (مع رمز الدولة أو 05xxxxxxxx)</span>
+              <input type="tel" id="prefWaPhone" dir="ltr" placeholder="9665xxxxxxxx" />
+            </label>
+            <button type="button" id="testWaBtn" class="btn-ghost btn-sm">إرسال رسالة واتساب تجريبية</button>
+          </div>
+
+          <div class="prefs-card">
+            <div class="prefs-card-head">
+              <strong>⏰ أوقات التذكير الخاصة بك</strong>
+            </div>
+
+            <div class="prefs-grid-2">
+              <label>
+                <span>التذكير قبل موعد المهمة</span>
+                <select id="prefLeadMinutes">
+                  <option value="0">في نفس الوقت بالضبط</option>
+                  <option value="5">قبل الموعد بـ 5 دقائق</option>
+                  <option value="10">قبل الموعد بـ 10 دقائق</option>
+                  <option value="15">قبل الموعد بـ 15 دقيقة</option>
+                  <option value="30">قبل الموعد بـ 30 دقيقة</option>
+                  <option value="60">قبل الموعد بساعة</option>
+                  <option value="120">قبل الموعد بساعتين</option>
+                  <option value="180">قبل الموعد بـ 3 ساعات</option>
+                  <option value="1440">قبل الموعد بيوم كامل</option>
+                </select>
+              </label>
+
+              <label>
+                <span>المنطقة الزمنية</span>
+                <select id="prefTimezone">
+                  <option value="Asia/Riyadh">الرياض / السعودية (UTC+3)</option>
+                  <option value="Asia/Dubai">دبي / الإمارات (UTC+4)</option>
+                  <option value="Asia/Kuwait">الكويت (UTC+3)</option>
+                  <option value="Asia/Qatar">قطر (UTC+3)</option>
+                  <option value="Asia/Bahrain">البحرين (UTC+3)</option>
+                  <option value="Asia/Muscat">مسقط / عُمان (UTC+4)</option>
+                  <option value="Asia/Amman">عمّان / الأردن (UTC+3)</option>
+                  <option value="Africa/Cairo">القاهرة / مصر (UTC+2)</option>
+                  <option value="Africa/Casablanca">المغرب (UTC+1)</option>
+                  <option value="UTC">التوقيت العالمي (UTC)</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="prefs-toggle-row">
+              <label class="switch-row">
+                <input type="checkbox" id="prefDailyEnabled" />
+                <span>تذكير يومي بملخص المهام المستحقة والمتأخرة</span>
+              </label>
+              <input type="time" id="prefDailyTime" class="time-input" value="09:00" />
+            </div>
+
+            <div class="prefs-toggle-row">
+              <label class="switch-row">
+                <input type="checkbox" id="prefQuietEnabled" />
+                <span>ساعات عدم الإزعاج (تأجيل التذكيرات خلالها)</span>
+              </label>
+            </div>
+            <div class="prefs-grid-2" id="quietHoursRow">
+              <label>
+                <span>من الساعة</span>
+                <input type="time" id="prefQuietStart" value="22:00" />
+              </label>
+              <label>
+                <span>إلى الساعة</span>
+                <input type="time" id="prefQuietEnd" value="07:00" />
+              </label>
+            </div>
+
+            <label class="switch-row" style="margin-top: 8px;">
+              <input type="checkbox" id="prefNotifyShared" checked />
+              <span>إشعاري عند إضافة مهمة جديدة في قائمة مشتركة</span>
+            </label>
+          </div>
+
+          <div id="prefsError" class="form-error hidden"></div>
+          <div class="modal-actions">
+            <button type="submit" class="btn-primary" id="savePrefsBtn">حفظ الإعدادات</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- تبويب 3: إعداد بوابة الواتساب (للمدير فقط) -->
+      <div id="notifTabGateway" class="notif-tab-panel hidden">
+        <form id="adminWaForm" class="prefs-form">
+          <div class="prefs-card">
+            <div class="prefs-card-head">
+              <strong>⚙️ ربط بوابة الواتساب (للمدير)</strong>
+            </div>
+            <label>
+              <span>نوع المزوّد</span>
+              <select id="waProvider">
+                <option value="none">غير مفعّل</option>
+                <option value="waha">WAHA (Docker — مجاني)</option>
+                <option value="evolution">Evolution API (Docker — مجاني)</option>
+                <option value="meta">Meta WhatsApp Cloud API (رسمي)</option>
+                <option value="webhook">Webhook مخصص (n8n / Make / API)</option>
+              </select>
+            </label>
+            <div id="waUrlGroup">
+              <label>
+                <span>رابط البوابة (API URL)</span>
+                <input type="url" id="waApiUrl" dir="ltr" placeholder="http://waha:3000 أو https://..." />
+              </label>
+            </div>
+            <div id="waSessionGroup">
+              <label>
+                <span>اسم الجلسة / Instance</span>
+                <input type="text" id="waSession" dir="ltr" placeholder="default" />
+              </label>
+            </div>
+            <div id="waMetaGroup" class="hidden">
+              <label>
+                <span>Phone Number ID (من Meta)</span>
+                <input type="text" id="waPhoneNumberId" dir="ltr" placeholder="123456789012345" />
+              </label>
+              <div class="prefs-grid-2">
+                <label>
+                  <span>اسم القالب (اختياري)</span>
+                  <input type="text" id="waTemplateName" dir="ltr" placeholder="task_reminder" />
+                </label>
+                <label>
+                  <span>لغة القالب</span>
+                  <input type="text" id="waTemplateLang" dir="ltr" value="ar" />
+                </label>
+              </div>
+            </div>
+            <label>
+              <span>مفتاح API / Access Token <small id="waKeyStatus" style="color: var(--green);"></small></span>
+              <input type="password" id="waApiKey" dir="ltr" placeholder="اتركه فارغاً للإبقاء على المفتاح الحالي" />
+            </label>
+          </div>
+          <div id="waAdminError" class="form-error hidden"></div>
+          <div class="modal-actions">
+            <button type="submit" class="btn-primary">حفظ إعدادات البوابة</button>
+          </div>
+        </form>
+      </div>
 
       <div class="modal-actions">
         <button class="btn-ghost" data-close="notifModal">إغلاق</button>
@@ -483,6 +647,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/app.js?v=4"></script>
+  <script src="/app.js?v=5"></script>
 </body>
 </html>

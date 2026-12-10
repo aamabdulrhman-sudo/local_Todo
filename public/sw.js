@@ -1,5 +1,5 @@
 /* مكتب — Service Worker (PWA + Web Push) */
-const CACHE_NAME = 'office-pwa-v4';
+const CACHE_NAME = 'office-pwa-v5';
 
 const CORE_ASSETS = [
   '/manifest.webmanifest',
