@@ -3,7 +3,7 @@
     android:id="@+id/rootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#EEF1F8"
+    android:background="#F1F5F9"
     android:fitsSystemWindows="true">
 
     <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
@@ -14,7 +14,8 @@
         <WebView
             android:id="@+id/webView"
             android:layout_width="match_parent"
-            android:layout_height="match_parent" />
+            android:layout_height="match_parent"
+            android:overScrollMode="never" />
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
     <ProgressBar
@@ -24,14 +25,46 @@
         android:layout_height="3dp"
         android:layout_gravity="top"
         android:max="100"
-        android:progressTint="#2563EB"
+        android:progressTint="#4F46E5"
         android:visibility="gone" />
+
+    <!-- شاشة بداية نظيفة حتى يكتمل تحميل الواجهة -->
+    <LinearLayout
+        android:id="@+id/splashOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#F1F5F9"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="32dp">
+
+        <ImageView
+            android:layout_width="84dp"
+            android:layout_height="84dp"
+            android:contentDescription="@string/app_name"
+            android:src="@mipmap/ic_launcher" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="@string/app_name"
+            android:textColor="#0F172A"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+
+        <ProgressBar
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginTop="18dp"
+            android:indeterminateTint="#4F46E5" />
+    </LinearLayout>
 
     <LinearLayout
         android:id="@+id/offlineView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#EEF1F8"
+        android:background="#F1F5F9"
         android:gravity="center"
         android:orientation="vertical"
         android:padding="32dp"
@@ -66,7 +99,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="22dp"
-            android:backgroundTint="#2563EB"
+            android:backgroundTint="#4F46E5"
             android:paddingStart="28dp"
             android:paddingEnd="28dp"
             android:text="@string/retry"

@@ -257,7 +257,34 @@ const cookieOptions = {
 
 app.use(express.json());
 app.use(cookieParser());
-app.use(express.static(path.join(__dirname, 'public')));
+
+// منع تخزين ملفات الواجهة وService Worker مؤقتاً على Cloudflare/المتصفح لتجنب تعارض النسخ عند التحديث
+app.use((req, res, next) => {
+  if (
+    req.path === '/' ||
+    req.path.endsWith('.html') ||
+    req.path.endsWith('.js') ||
+    req.path.endsWith('.css') ||
+    req.path.endsWith('.webmanifest')
+  ) {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+  }
+  next();
+});
+
+app.use(
+  express.static(path.join(__dirname, 'public'), {
+    etag: true,
+    lastModified: true,
+    setHeaders: (res, filePath) => {
+      if (/\.(html|js|css|webmanifest)$/i.test(filePath)) {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      }
+    },
+  })
+);
 
 // ---------- تحميل تطبيق الأندرويد مباشرة (APK) ----------
 app.get('/download/app', (_req, res) => {

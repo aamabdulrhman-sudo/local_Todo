@@ -1,10 +1,7 @@
 /* مكتب — Service Worker (PWA + Web Push) */
-const CACHE_NAME = 'office-pwa-v3';
+const CACHE_NAME = 'office-pwa-v4';
 
 const CORE_ASSETS = [
-  '/',
-  '/style.css',
-  '/app.js',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
@@ -34,14 +31,26 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
 
-  // طلبات الـ API وتحميل الـ APK تمر عبر الشبكة دائماً
-  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/download')) return;
+  // طلبات الـ API وتحميل الـ APK وملفات الكود تمر عبر الشبكة مباشرة لتجنب تعارض النسخ
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/download') ||
+    url.pathname === '/sw.js'
+  ) {
+    return;
+  }
 
-  // ملفات الموقع: الشبكة أولاً، ثم الكاش (يعمل دون إنترنت)
+  // دائماً الشبكة أولاً مع تجاوز الكاش للـ HTML/JS/CSS لضمان التزامن التام
+  const isAppShell =
+    url.pathname === '/' ||
+    url.pathname.endsWith('.html') ||
+    url.pathname.endsWith('.js') ||
+    url.pathname.endsWith('.css');
+
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, isAppShell ? { cache: 'no-store' } : undefined)
       .then((response) => {
-        if (response.ok) {
+        if (response.ok && !isAppShell) {
           const copy = response.clone();
           caches
             .open(CACHE_NAME)
@@ -53,7 +62,6 @@ self.addEventListener('fetch', (event) => {
       .catch(() =>
         caches.match(event.request).then((cached) => {
           if (cached) return cached;
-          if (url.pathname === '/' || url.pathname === '/index.html') return caches.match('/');
           return Response.error();
         })
       )

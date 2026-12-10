@@ -1,12 +1,16 @@
 /* ============ أدوات عامة ============ */
 const $ = (s) => document.querySelector(s);
+const on = (sel, ev, fn) => {
+  const el = typeof sel === 'string' ? $(sel) : sel;
+  if (el) el.addEventListener(ev, fn);
+};
 
 /* ============ الثيمات ============ */
 const THEME_KEY = 'office-theme';
 
 const THEME_COLORS = {
-  blue: '#2563eb',
-  dark: '#0e1526',
+  blue: '#4f46e5',
+  dark: '#111827',
   amber: '#d97706',
   teal: '#0d9488',
   purple: '#7c3aed',
@@ -82,10 +86,27 @@ async function api(path, opts = {}) {
 }
 
 function show(viewId) {
+  const loader = $('#bootLoader');
+  if (loader) loader.classList.add('hidden');
   document
     .querySelectorAll('.view, .auth-view, .app-view')
     .forEach((v) => v.classList.add('hidden'));
-  $(viewId).classList.remove('hidden');
+  const target = $(viewId);
+  if (target) target.classList.remove('hidden');
+}
+
+function openDrawer() {
+  const sb = $('#sidebar');
+  const bd = $('#drawerBackdrop');
+  if (sb) sb.classList.add('open');
+  if (bd) bd.classList.remove('hidden');
+}
+
+function closeDrawer() {
+  const sb = $('#sidebar');
+  const bd = $('#drawerBackdrop');
+  if (sb) sb.classList.remove('open');
+  if (bd) bd.classList.add('hidden');
 }
 
 function showFormError(el, msg) {
@@ -172,6 +193,11 @@ async function boot() {
       show('#view-login');
     }
   } catch {
+    const loader = $('#bootLoader');
+    if (loader) {
+      loader.innerHTML =
+        '<div class="boot-card"><p>تعذر الاتصال بالخادم</p><button class="btn-primary" onclick="location.reload()">إعادة المحاولة</button></div>';
+    }
     toast('تعذر الاتصال بالخادم');
   }
 }
@@ -180,10 +206,15 @@ function enterApp(user) {
   me = user;
   currentListId = null;
   editingId = null;
-  $('#userName').textContent = user.fullName || user.username;
-  $('#roleBadge').classList.toggle('hidden', user.role !== 'admin');
-  $('#adminSection').classList.toggle('hidden', user.role !== 'admin');
+  const displayName = user.fullName || user.username;
+  if ($('#userName')) $('#userName').textContent = displayName;
+  if ($('#drawerUserName')) $('#drawerUserName').textContent = displayName;
+  if ($('#drawerAvatar')) $('#drawerAvatar').textContent = initials(displayName);
+  if ($('#roleBadge')) $('#roleBadge').classList.toggle('hidden', user.role !== 'admin');
+  if ($('#drawerRoleBadge')) $('#drawerRoleBadge').classList.toggle('hidden', user.role !== 'admin');
+  if ($('#adminSection')) $('#adminSection').classList.toggle('hidden', user.role !== 'admin');
   show('#view-app');
+  closeDrawer();
   loadLists();
   initNotificationsForUser();
 }
@@ -240,8 +271,9 @@ async function selectList(id) {
   currentFilter = 'all';
   currentSearch = '';
   editingId = null;
+  closeDrawer();
   document.querySelectorAll('#chips .chip').forEach((c) => c.classList.toggle('active', c.dataset.status === 'all'));
-  $('#searchInput').value = '';
+  if ($('#searchInput')) $('#searchInput').value = '';
   renderSideLists();
   loadCurrentView();
 }
@@ -335,7 +367,7 @@ function renderTasks(tasks) {
 
 function buildTaskCard(t, inSharedList) {
   const li = document.createElement('li');
-  li.className = 'task' + (t.status === 'done' ? ' done' : '');
+  li.className = `task p-${t.priority || 'medium'}` + (t.status === 'done' ? ' done' : '');
 
   const check = document.createElement('button');
   check.className = 'check';
@@ -626,6 +658,7 @@ $('#personalItem').addEventListener('click', () => selectList(null));
 
 // ============ نافذة إنشاء قائمة ============
 $('#createListBtn').addEventListener('click', () => {
+  closeDrawer();
   hideFormError($('#listError'));
   $('#listForm').reset();
   openModal('listModal');
@@ -860,6 +893,7 @@ async function removeMember(m) {
 
 // ============ إدارة المستخدمين (مدير) ============
 $('#manageUsersBtn').addEventListener('click', async () => {
+  closeDrawer();
   hideFormError($('#userError'));
   $('#userForm').reset();
   openModal('usersModal');
@@ -1156,7 +1190,8 @@ $('#registerForm').addEventListener('submit', async (e) => {
   }
 });
 
-$('#logoutBtn').addEventListener('click', async () => {
+async function doLogout() {
+  closeDrawer();
   closeNotificationStream();
   try {
     if (isAndroidNative() && typeof window.AndroidBridge.onAuthStateChanged === 'function') {
@@ -1167,7 +1202,13 @@ $('#logoutBtn').addEventListener('click', async () => {
     await api('/api/logout', { method: 'POST' });
   } catch {}
   location.reload();
-});
+}
+
+on('#logoutBtn', 'click', doLogout);
+on('#drawerLogoutBtn', 'click', doLogout);
+on('#mobileMenuBtn', 'click', openDrawer);
+on('#drawerCloseBtn', 'click', closeDrawer);
+on('#drawerBackdrop', 'click', closeDrawer);
 
 // ============ الإشعارات والتذكيرات (Web Push + SSE + Android) ============
 let notifStream = null;

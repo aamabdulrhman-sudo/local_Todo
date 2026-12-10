@@ -32,6 +32,7 @@ class MainActivity : AppCompatActivity() {
   private lateinit var webView: WebView
   private lateinit var swipeRefresh: SwipeRefreshLayout
   private lateinit var progressBar: ProgressBar
+  private lateinit var splashOverlay: LinearLayout
   private lateinit var offlineView: LinearLayout
 
   private val notifPermissionLauncher = registerForActivityResult(
@@ -53,10 +54,12 @@ class MainActivity : AppCompatActivity() {
     webView = findViewById(R.id.webView)
     swipeRefresh = findViewById(R.id.swipeRefresh)
     progressBar = findViewById(R.id.progressBar)
+    splashOverlay = findViewById(R.id.splashOverlay)
     offlineView = findViewById(R.id.offlineView)
 
     findViewById<Button>(R.id.retryButton).setOnClickListener {
       offlineView.visibility = View.GONE
+      splashOverlay.visibility = View.VISIBLE
       webView.loadUrl(BuildConfig.APP_URL)
     }
 
@@ -64,6 +67,13 @@ class MainActivity : AppCompatActivity() {
     setupSwipeRefresh()
     setupBackHandler()
     requestNotificationPermissionIfNeeded()
+
+    // مسح كاش WebView تلقائياً عند الترقية إلى إصدار جديد لضمان تحميل التصميم الأحدث
+    val prefs = getSharedPreferences(NotificationPollWorker.PREFS_NAME, MODE_PRIVATE)
+    if (prefs.getInt("last_app_version", 0) != BuildConfig.VERSION_CODE) {
+      webView.clearCache(true)
+      prefs.edit().putInt("last_app_version", BuildConfig.VERSION_CODE).apply()
+    }
 
     if (savedInstanceState != null) {
       webView.restoreState(savedInstanceState)
@@ -82,14 +92,16 @@ class MainActivity : AppCompatActivity() {
       javaScriptEnabled = true
       domStorageEnabled = true
       databaseEnabled = true
-      cacheMode = WebSettings.LOAD_DEFAULT
+      cacheMode = WebSettings.LOAD_NO_CACHE
       useWideViewPort = true
       loadWithOverviewMode = true
+      textZoom = 100
+      setSupportZoom(false)
       builtInZoomControls = false
       displayZoomControls = false
       mediaPlaybackRequiresUserGesture = false
       mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-      userAgentString = "$userAgentString MaktabAndroid/1.0"
+      userAgentString = "$userAgentString MaktabAndroid/2.0"
     }
 
     webView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
@@ -159,6 +171,7 @@ class MainActivity : AppCompatActivity() {
         super.onPageFinished(view, url)
         swipeRefresh.isRefreshing = false
         progressBar.visibility = View.GONE
+        splashOverlay.visibility = View.GONE
         syncCookieCache()
       }
 
@@ -170,6 +183,7 @@ class MainActivity : AppCompatActivity() {
         if (request.isForMainFrame) {
           swipeRefresh.isRefreshing = false
           progressBar.visibility = View.GONE
+          splashOverlay.visibility = View.GONE
           offlineView.visibility = View.VISIBLE
         }
       }
@@ -177,7 +191,7 @@ class MainActivity : AppCompatActivity() {
   }
 
   private fun setupSwipeRefresh() {
-    swipeRefresh.setColorSchemeColors(Color.parseColor("#2563EB"))
+    swipeRefresh.setColorSchemeColors(Color.parseColor("#4F46E5"))
     swipeRefresh.setOnRefreshListener {
       offlineView.visibility = View.GONE
       webView.reload()
