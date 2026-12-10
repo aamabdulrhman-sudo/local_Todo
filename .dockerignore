@@ -7,7 +7,6 @@ release
 .env
 *.log
 *.vbs
-*.apk
 *.jks
 *.keystore
 README.md

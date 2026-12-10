@@ -86,6 +86,62 @@
         <div id="loginError" class="form-error hidden"></div>
         <button type="submit" class="btn-primary btn-block" id="loginBtn">دخول</button>
       </form>
+
+      <div class="auth-switch">
+        <span>ليس لديك حساب؟</span>
+        <button type="button" class="text-btn" id="goRegisterBtn">إنشاء حساب جديد</button>
+      </div>
+
+      <div class="auth-install-box js-install-box">
+        <div class="install-box-title">تثبيت التطبيق على الجوال</div>
+        <div class="install-box-actions">
+          <a href="/download/app" class="install-action-btn apk" download="Maktab-Todo.apk">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            تحميل تطبيق أندرويد (APK)
+          </a>
+          <button type="button" class="install-action-btn pwa js-install-pwa">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+            تثبيت الصفحة كتطبيق
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ شاشة تسجيل حساب جديد ============ -->
+  <section id="view-register" class="auth-view hidden">
+    <div class="auth-card">
+      <div class="auth-logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+      </div>
+      <h1>حساب جديد</h1>
+      <p class="auth-sub">سجّل حسابك وابدأ بإدارة مهامك وقوائمك الخاصة</p>
+
+      <form id="registerForm" novalidate>
+        <label>
+          <span>الاسم الكامل</span>
+          <input type="text" id="regName" placeholder="مثال: أحمد العتيبي" autocomplete="name" required />
+        </label>
+        <label>
+          <span>اسم المستخدم</span>
+          <input type="text" id="regUsername" placeholder="3 أحرف على الأقل" autocomplete="username" maxlength="30" required />
+        </label>
+        <label>
+          <span>كلمة المرور</span>
+          <input type="password" id="regPassword" placeholder="6 أحرف على الأقل" autocomplete="new-password" required />
+        </label>
+        <label>
+          <span>تأكيد كلمة المرور</span>
+          <input type="password" id="regConfirm" placeholder="أعد كتابة كلمة المرور" autocomplete="new-password" required />
+        </label>
+        <div id="regError" class="form-error hidden"></div>
+        <button type="submit" class="btn-primary btn-block" id="regBtn">إنشاء حساب والدخول</button>
+      </form>
+
+      <div class="auth-switch">
+        <span>لديك حساب بالفعل؟</span>
+        <button type="button" class="text-btn" id="goLoginBtn">تسجيل الدخول</button>
+      </div>
     </div>
   </section>
 
@@ -101,9 +157,6 @@
       <div class="topbar-right">
         <span class="user-chip" id="userName"></span>
         <span class="role-badge hidden" id="roleBadge">مدير</span>
-        <button id="topbarInstallBtn" class="icon-btn hidden" title="تثبيت التطبيق على جهازك">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        </button>
         <button id="notifBtn" class="icon-btn notif-btn" title="الإشعارات والتذكيرات">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
           <span id="notifBadge" class="notif-badge hidden">0</span>
@@ -226,6 +279,24 @@
           </div>
           <p id="emptyText">لا توجد مهام هنا</p>
         </div>
+
+        <!-- قسم ثابت داخل الصفحة لتحميل وتثبيت التطبيق على الجوال -->
+        <section class="app-install-card js-install-box" id="appInstallCard">
+          <div class="app-install-info">
+            <strong>تطبيق مكتب على جوالك</strong>
+            <span>حمّل تطبيق أندرويد مباشرة أو ثبّت الصفحة كتطبيق على الشاشة الرئيسية لتصلك التذكيرات والإشعارات.</span>
+          </div>
+          <div class="app-install-actions">
+            <a href="/download/app" class="install-action-btn apk" download="Maktab-Todo.apk">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              تحميل تطبيق أندرويد (APK)
+            </a>
+            <button type="button" class="install-action-btn pwa js-install-pwa">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+              تثبيت الصفحة كتطبيق
+            </button>
+          </div>
+        </section>
       </main>
     </div>
   </section>
@@ -244,22 +315,7 @@
           <span>اسم القائمة</span>
           <input type="text" id="listName" placeholder="مثال: مشروع الموقع الجديد" maxlength="60" />
         </label>
-        <div class="vis-options">
-          <label class="vis-option">
-            <input type="radio" name="visibility" value="private" checked />
-            <span>
-              <strong>قائمة خاصة</strong>
-              <small>أنت فقط + من تشاركه بالاسم</small>
-            </span>
-          </label>
-          <label class="vis-option">
-            <input type="radio" name="visibility" value="public" />
-            <span>
-              <strong>قائمة عامة</strong>
-              <small>متاحة لكل مستخدمي المنصة</small>
-            </span>
-          </label>
-        </div>
+        <p class="list-private-note">🔒 القائمة خاصة بك فقط، ويمكنك مشاركتها لاحقاً مع من تختار بالاسم.</p>
         <div id="listError" class="form-error hidden"></div>
         <div class="modal-actions">
           <button type="submit" class="btn-primary">إنشاء القائمة</button>
@@ -369,20 +425,20 @@
     </div>
   </div>
 
-  <!-- شريط تثبيت التطبيق -->
-  <div id="installBanner" class="install-banner hidden">
-    <div class="install-banner-body">
-      <span class="install-banner-icon">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
-      </span>
-      <div class="install-banner-text">
-        <strong>ثبّت تطبيق "مكتب" على جهازك</strong>
-        <span id="installBannerHint"></span>
+  <!-- ============ نافذة إرشادات تثبيت الصفحة على الجوال ============ -->
+  <div id="pwaGuideModal" class="modal-overlay hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>تثبيت الصفحة كتطبيق</h3>
+        <button class="icon-btn modal-close" data-close="pwaGuideModal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
-      <button id="installInstallBtn" class="install-btn hidden">تثبيت</button>
-      <button id="installCloseBtn" class="icon-btn" title="إغلاق">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
+      <div class="pwa-steps" id="pwaGuideBody"></div>
+      <div class="modal-actions">
+        <a href="/download/app" class="btn-primary" download="Maktab-Todo.apk">تحميل APK لأندرويد</a>
+        <button class="btn-ghost" data-close="pwaGuideModal">إغلاق</button>
+      </div>
     </div>
   </div>
 

@@ -1,5 +1,5 @@
 /* مكتب — Service Worker (PWA + Web Push) */
-const CACHE_NAME = 'office-pwa-v2';
+const CACHE_NAME = 'office-pwa-v3';
 
 const CORE_ASSETS = [
   '/',
@@ -34,8 +34,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
 
-  // طلبات الـ API تمر عبر الشبكة دائماً (بيانات حيّة)
-  if (url.pathname.startsWith('/api/')) return;
+  // طلبات الـ API وتحميل الـ APK تمر عبر الشبكة دائماً
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/download')) return;
 
   // ملفات الموقع: الشبكة أولاً، ثم الكاش (يعمل دون إنترنت)
   event.respondWith(

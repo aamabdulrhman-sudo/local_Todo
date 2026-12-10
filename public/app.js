@@ -216,10 +216,6 @@ function renderSideLists() {
     btn.className = 'list-item' + (currentListId === l.id ? ' active' : '');
     btn.dataset.list = l.id;
 
-    const vis = document.createElement('span');
-    vis.className = 'list-vis';
-    vis.textContent = l.visibility === 'public' ? 'عامة' : 'خاصة';
-
     const count = document.createElement('span');
     count.className = 'list-count';
     count.textContent = l.task_count;
@@ -230,7 +226,6 @@ function renderSideLists() {
     name.className = 'list-item-name';
     name.textContent = l.name;
     btn.appendChild(name);
-    btn.appendChild(vis);
     btn.appendChild(count);
 
     btn.addEventListener('click', () => selectList(l.id));
@@ -257,11 +252,9 @@ function loadCurrentView() {
   const isManager =
     list && (list.created_by === me.id || me.role === 'admin');
   $('#viewSub').textContent = list
-    ? list.visibility === 'public'
-      ? 'قائمة عامة — متاحة لجميع المستخدمين'
-      : `قائمة خاصة — ${list.member_count} ${list.member_count === 1 ? 'عضو' : 'أعضاء'}`
+    ? `قائمة خاصة — ${list.member_count} ${list.member_count === 1 ? 'عضو' : 'أعضاء'}`
     : 'مهامك الشخصية الخاصة بك';
-  $('#shareBtn').classList.toggle('hidden', !(list && list.visibility === 'private' && isManager));
+  $('#shareBtn').classList.toggle('hidden', !(list && isManager));
   $('#deleteListBtn').classList.toggle('hidden', !(list && isManager));
   loadStats();
   loadTasks();
@@ -644,13 +637,12 @@ $('#listForm').addEventListener('submit', async (e) => {
   const errEl = $('#listError');
   hideFormError(errEl);
   const name = $('#listName').value.trim();
-  const visibility = document.querySelector('input[name="visibility"]:checked').value;
   if (!name) return showFormError(errEl, 'اسم القائمة مطلوب');
 
   try {
-    const { list } = await api('/api/lists', { method: 'POST', body: { name, visibility } });
+    const { list } = await api('/api/lists', { method: 'POST', body: { name } });
     closeModal('listModal');
-    toast('تم إنشاء القائمة');
+    toast('تم إنشاء القائمة الخاصة');
     await loadLists();
     await selectList(list.id);
   } catch (err) {
@@ -1003,84 +995,69 @@ document.querySelectorAll('.theme-option').forEach((o) => {
   });
 });
 
-// ============ تثبيت التطبيق (PWA) ============
+// ============ تثبيت الصفحة والتطبيق (ثابت داخل الموقع) ============
 const isStandalone =
   window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
 const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
 let deferredInstallPrompt = null;
 
-// الإغلاق مؤقت (الجلسة الحالية فقط) — الإشعار يعود في كل زيارة حتى التثبيت
-function sessionInstallDismissed() {
-  try {
-    return sessionStorage.getItem('office-install-dismissed') === '1';
-  } catch {
-    return false;
-  }
-}
-
-function installAvailable() {
-  if (isAndroidNative()) return false;
-  return !isStandalone && (isIOS || !!deferredInstallPrompt);
-}
-
-function maybeShowInstallBanner() {
-  if (!installAvailable()) return;
-  if (sessionInstallDismissed()) return;
-
-  if (deferredInstallPrompt) {
-    // أجهزة تدعم التثبيت المباشر (أندرويد / سطح المكتب)
-    $('#installBannerHint').textContent = 'لتجربة أفضل: يعمل التطبيق دون متصفح ودون إنترنت';
-    $('#installInstallBtn').classList.remove('hidden');
-  } else {
-    $('#installBannerHint').textContent = 'من Safari: اضغط زر المشاركة ثم "إضافة إلى الشاشة الرئيسية"';
-  }
-  $('#installBanner').classList.remove('hidden');
+function refreshInstallBoxes() {
+  // داخل تطبيق أندرويد المثبّت لا حاجة لإظهار قسم التحميل
+  const hideBoxes = isAndroidNative();
+  document.querySelectorAll('.js-install-box').forEach((box) => {
+    box.classList.toggle('hidden', hideBoxes);
+  });
 }
 
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   deferredInstallPrompt = e;
-  refreshInstallUI();
 });
 
-function refreshInstallUI() {
-  // زر دائم في الشريط العلوي لإعادة الإشعار في أي وقت
-  $('#topbarInstallBtn').classList.toggle('hidden', !installAvailable());
-  maybeShowInstallBanner();
+function showPwaGuide() {
+  const body = $('#pwaGuideBody');
+  if (isIOS) {
+    body.innerHTML = `
+      <p><strong>لتثبيت "مكتب" على آيفون:</strong></p>
+      <ol>
+        <li>افتح الموقع في متصفح <strong>Safari</strong>.</li>
+        <li>اضغط زر <strong>المشاركة</strong> (المربع مع السهم للأعلى) أسفل الشاشة.</li>
+        <li>اختر <strong>"إضافة إلى الشاشة الرئيسية"</strong> ثم اضغط <strong>إضافة</strong>.</li>
+      </ol>
+    `;
+  } else {
+    body.innerHTML = `
+      <p><strong>لتثبيت "مكتب" على جهازك:</strong></p>
+      <ol>
+        <li>في <strong>Chrome / Edge</strong> على الجوال: افتح قائمة المتصفح (⋮) واختر <strong>"تثبيت التطبيق"</strong> أو <strong>"إضافة إلى الشاشة الرئيسية"</strong>.</li>
+        <li>أو حمّل <strong>تطبيق أندرويد (APK)</strong> مباشرة من الزر بالأسفل وثبّته على جوالك مع إشعارات وتذكيرات كاملة.</li>
+      </ol>
+    `;
+  }
+  openModal('pwaGuideModal');
 }
 
-$('#installCloseBtn').addEventListener('click', () => {
-  $('#installBanner').classList.add('hidden');
-  try {
-    sessionStorage.setItem('office-install-dismissed', '1');
-  } catch {}
-});
-
-$('#installInstallBtn').addEventListener('click', () => {
-  if (!deferredInstallPrompt) return;
-  deferredInstallPrompt.prompt();
-  deferredInstallPrompt.userChoice.then((choice) => {
-    if (choice && choice.outcome === 'accepted') {
-      $('#installBanner').classList.add('hidden');
+document.querySelectorAll('.js-install-pwa').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      deferredInstallPrompt.userChoice.then((choice) => {
+        if (choice && choice.outcome === 'accepted') {
+          toast('جاري تثبيت التطبيق على جهازك ✓');
+          deferredInstallPrompt = null;
+        }
+      });
+    } else if (isStandalone) {
+      toast('التطبيق مثبّت ويعمل على جهازك بالفعل ✓');
+    } else {
+      showPwaGuide();
     }
   });
 });
 
-// زر التثبيت في الشريط العلوي: يعيد الإشعار (أو يفتح التثبيت مباشرة)
-$('#topbarInstallBtn').addEventListener('click', () => {
-  try {
-    sessionStorage.removeItem('office-install-dismissed');
-  } catch {}
-  if (deferredInstallPrompt) {
-    deferredInstallPrompt.prompt();
-  } else {
-    maybeShowInstallBanner();
-  }
-});
+refreshInstallBoxes();
 
-refreshInstallUI();
-
-// تسجيل الـ Service Worker (عمل دون إنترنت)
+// تسجيل الـ Service Worker (عمل دون إنترنت + Web Push)
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
@@ -1129,6 +1106,48 @@ $('#loginForm').addEventListener('submit', async (e) => {
   try {
     const { user } = await api('/api/login', { method: 'POST', body: { username, password } });
     $('#loginForm').reset();
+    enterApp(user);
+  } catch (err) {
+    showFormError(errEl, err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('#goRegisterBtn').addEventListener('click', () => {
+  hideFormError($('#regError'));
+  $('#registerForm').reset();
+  show('#view-register');
+  setTimeout(() => $('#regName').focus(), 60);
+});
+
+$('#goLoginBtn').addEventListener('click', () => {
+  hideFormError($('#loginError'));
+  show('#view-login');
+  setTimeout(() => $('#loginUsername').focus(), 60);
+});
+
+$('#registerForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const errEl = $('#regError');
+  hideFormError(errEl);
+
+  const fullName = $('#regName').value.trim();
+  const username = $('#regUsername').value.trim();
+  const password = $('#regPassword').value;
+  const confirm = $('#regConfirm').value;
+
+  if (!fullName) return showFormError(errEl, 'الاسم الكامل مطلوب');
+  if (username.length < 3) return showFormError(errEl, 'اسم المستخدم 3 أحرف على الأقل');
+  if (password.length < 6) return showFormError(errEl, 'كلمة المرور 6 أحرف على الأقل');
+  if (password !== confirm) return showFormError(errEl, 'كلمتا المرور غير متطابقتين');
+
+  const btn = $('#regBtn');
+  btn.disabled = true;
+  try {
+    const { user } = await api('/api/register', { method: 'POST', body: { fullName, username, password } });
+    $('#registerForm').reset();
+    toast('أهلاً بك! تم إنشاء حسابك بنجاح');
     enterApp(user);
   } catch (err) {
     showFormError(errEl, err.message);

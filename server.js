@@ -106,6 +106,9 @@ async function migrate() {
   if (!cols.includes('reminded')) {
     await dbRun('ALTER TABLE tasks ADD COLUMN reminded INTEGER NOT NULL DEFAULT 0');
   }
+  // إلغاء القوائم العامة نهائياً: تحويل أي قائمة عامة سابقة إلى خاصة وضمان عضوية مُنشئها
+  await dbRun("UPDATE task_lists SET visibility = 'private' WHERE visibility != 'private'");
+  await dbRun('INSERT OR IGNORE INTO list_members (list_id, user_id) SELECT id, created_by FROM task_lists');
 }
 
 // ---------- إعداد Web Push (VAPID) ----------
@@ -198,14 +201,9 @@ async function notifyUser(userId, { taskId = null, type = 'reminder', title, bod
 async function getListRecipientIds(listId, excludeUserId = null) {
   const list = await dbGet('SELECT * FROM task_lists WHERE id = ?', [listId]);
   if (!list) return [];
-  let ids = [];
-  if (list.visibility === 'public') {
-    ids = (await dbAll('SELECT id FROM users')).map((u) => u.id);
-  } else {
-    const members = await dbAll('SELECT user_id FROM list_members WHERE list_id = ?', [listId]);
-    ids = members.map((m) => m.user_id);
-    if (!ids.includes(list.created_by)) ids.push(list.created_by);
-  }
+  const members = await dbAll('SELECT user_id FROM list_members WHERE list_id = ?', [listId]);
+  const ids = members.map((m) => m.user_id);
+  if (!ids.includes(list.created_by)) ids.push(list.created_by);
   const unique = [...new Set(ids)];
   return excludeUserId ? unique.filter((id) => id !== Number(excludeUserId)) : unique;
 }
@@ -226,11 +224,11 @@ async function getUpcomingRemindersForUser(userId, role) {
            WHERE t.remind_at IS NOT NULL AND t.reminded = 0 AND t.status != 'done'
              AND (
                (t.list_id IS NULL AND t.owner_id = ?)
-               OR l.visibility = 'public'
+               OR l.created_by = ?
                OR EXISTS (SELECT 1 FROM list_members m WHERE m.list_id = t.list_id AND m.user_id = ?)
              )
            ORDER BY t.remind_at ASC LIMIT 100`;
-    params = [userId, userId];
+    params = [userId, userId, userId];
   }
   const rows = await dbAll(sql, params);
   const now = Date.now();
@@ -260,6 +258,17 @@ const cookieOptions = {
 app.use(express.json());
 app.use(cookieParser());
 app.use(express.static(path.join(__dirname, 'public')));
+
+// ---------- تحميل تطبيق الأندرويد مباشرة (APK) ----------
+app.get('/download/app', (_req, res) => {
+  const apkPath = path.join(__dirname, 'public', 'downloads', 'Maktab-Todo.apk');
+  if (!fs.existsSync(apkPath)) {
+    return res.status(404).json({ error: 'ملف التطبيق غير متوفر حالياً' });
+  }
+  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+  res.setHeader('Content-Disposition', 'attachment; filename="Maktab-Todo.apk"');
+  res.sendFile(apkPath);
+});
 
 // ---------- فحص صحة الخادم (Docker Healthcheck) ----------
 app.get('/api/health', async (_req, res) => {
@@ -305,7 +314,7 @@ app.post('/api/setup', async (req, res) => {
       expiresIn: '7d',
     });
     res.cookie('token', token, cookieOptions);
-    res.json({ user: { username: user.username, fullName: user.full_name, role: user.role } });
+    res.json({ user: { id: user.id, username: user.username, fullName: user.full_name, role: user.role } });
   } catch {
     res.status(500).json({ error: 'خطأ في الخادم' });
   }
@@ -318,10 +327,10 @@ function authRequired(req, res, next) {
   try {
     const payload = jwt.verify(token, JWT_SECRET);
     // التحقق أن المستخدم ما زال موجوداً (الحسابات المحذوفة تفقد الجلسة فوراً)
-    dbGet('SELECT id FROM users WHERE id = ?', [payload.id])
+    dbGet('SELECT id, username, full_name, role FROM users WHERE id = ?', [payload.id])
       .then((u) => {
         if (!u) return res.status(401).json({ error: 'unauthorized' });
-        req.user = payload;
+        req.user = { id: u.id, username: u.username, fullName: u.full_name, role: u.role };
         next();
       })
       .catch(() => res.status(401).json({ error: 'unauthorized' }));
@@ -349,7 +358,44 @@ app.post('/api/login', async (req, res) => {
       return res.status(401).json({ error: 'اسم المستخدم أو كلمة المرور غير صحيحة' });
 
     res.cookie('token', signToken(user), cookieOptions);
-    res.json({ user: { username: user.username, fullName: user.full_name, role: user.role } });
+    res.json({ user: { id: user.id, username: user.username, fullName: user.full_name, role: user.role } });
+  } catch {
+    res.status(500).json({ error: 'خطأ في الخادم' });
+  }
+});
+
+// ---------- تسجيل حساب مستخدم جديد (متاح للجميع) ----------
+app.post('/api/register', async (req, res) => {
+  try {
+    if (!(await isInitialized()))
+      return res.status(400).json({ error: 'النظام بانتظار إعداد حساب المدير أولاً' });
+
+    const { username, password, fullName } = req.body || {};
+    const cleanUsername = String(username || '').trim();
+    const cleanFullName = String(fullName || '').trim();
+    const rawPassword = String(password || '');
+
+    if (!cleanFullName)
+      return res.status(400).json({ error: 'الاسم الكامل مطلوب' });
+    if (!cleanUsername || cleanUsername.length < 3)
+      return res.status(400).json({ error: 'اسم المستخدم 3 أحرف على الأقل' });
+    if (cleanUsername.length > 30)
+      return res.status(400).json({ error: 'اسم المستخدم طويل جداً (الحد 30 حرفاً)' });
+    if (rawPassword.length < 6)
+      return res.status(400).json({ error: 'كلمة المرور 6 أحرف على الأقل' });
+
+    const exists = await dbGet('SELECT id FROM users WHERE LOWER(username) = LOWER(?)', [cleanUsername]);
+    if (exists)
+      return res.status(409).json({ error: 'اسم المستخدم مستخدم مسبقاً' });
+
+    const hash = await bcrypt.hash(rawPassword, 10);
+    const r = await dbRun(
+      'INSERT INTO users (username, password_hash, full_name, role) VALUES (?, ?, ?, ?)',
+      [cleanUsername, hash, cleanFullName, 'user']
+    );
+    const user = await dbGet('SELECT * FROM users WHERE id = ?', [r.id]);
+    res.cookie('token', signToken(user), cookieOptions);
+    res.json({ user: { id: user.id, username: user.username, fullName: user.full_name, role: user.role } });
   } catch {
     res.status(500).json({ error: 'خطأ في الخادم' });
   }
@@ -430,10 +476,10 @@ app.get('/api/users', authRequired, async (req, res) => {
   }
 });
 
-// ---------- القوائم المشتركة ----------
+// ---------- القوائم المشتركة (خاصة فقط) ----------
 async function canAccessList(userId, role, list) {
   if (role === 'admin') return true;
-  if (list.visibility === 'public') return true;
+  if (list.created_by === userId) return true;
   const m = await dbGet('SELECT 1 FROM list_members WHERE list_id = ? AND user_id = ?', [
     list.id,
     userId,
@@ -451,8 +497,8 @@ async function getVisibleLists(userId, role) {
   }
   return dbAll(
     base +
-      ' WHERE l.visibility = ? OR EXISTS (SELECT 1 FROM list_members m WHERE m.list_id = l.id AND m.user_id = ?) ORDER BY l.id DESC',
-    ['public', userId]
+      ' WHERE l.created_by = ? OR EXISTS (SELECT 1 FROM list_members m WHERE m.list_id = l.id AND m.user_id = ?) ORDER BY l.id DESC',
+    [userId, userId]
   );
 }
 
@@ -472,18 +518,16 @@ app.get('/api/lists', authRequired, async (req, res) => {
 app.post('/api/lists', authRequired, async (req, res) => {
   try {
     const name = String(req.body.name || '').trim();
-    const visibility = req.body.visibility === 'public' ? 'public' : 'private';
     if (!name) return res.status(400).json({ error: 'اسم القائمة مطلوب' });
 
     const r = await dbRun(
       'INSERT INTO task_lists (name, visibility, created_by) VALUES (?, ?, ?)',
-      [name, visibility, req.user.id]
+      [name, 'private', req.user.id]
     );
-    if (visibility === 'private')
-      await dbRun('INSERT OR IGNORE INTO list_members (list_id, user_id) VALUES (?, ?)', [
-        r.id,
-        req.user.id,
-      ]);
+    await dbRun('INSERT OR IGNORE INTO list_members (list_id, user_id) VALUES (?, ?)', [
+      r.id,
+      req.user.id,
+    ]);
     const list = await dbGet('SELECT * FROM task_lists WHERE id = ?', [r.id]);
     res.json({ list });
   } catch {
@@ -534,8 +578,6 @@ app.post('/api/lists/:id/members', authRequired, async (req, res) => {
     const userId = Number(req.body.userId);
     const list = await dbGet('SELECT * FROM task_lists WHERE id = ?', [id]);
     if (!list) return res.status(404).json({ error: 'القائمة غير موجودة' });
-    if (list.visibility !== 'private')
-      return res.status(400).json({ error: 'القائمة العامة متاحة للجميع أصلاً' });
     if (list.created_by !== req.user.id && req.user.role !== 'admin')
       return res.status(403).json({ error: 'المُنشئ أو المدير فقط يمكنه الإضافة' });
     const user = await dbGet('SELECT * FROM users WHERE id = ?', [userId]);
