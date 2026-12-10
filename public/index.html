@@ -104,6 +104,10 @@
         <button id="topbarInstallBtn" class="icon-btn hidden" title="تثبيت التطبيق على جهازك">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         </button>
+        <button id="notifBtn" class="icon-btn notif-btn" title="الإشعارات والتذكيرات">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span id="notifBadge" class="notif-badge hidden">0</span>
+        </button>
         <button id="themeBtn" class="icon-btn" title="تبديل الثيم">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
         </button>
@@ -175,12 +179,27 @@
         <section class="stats" id="stats"></section>
 
         <!-- إضافة مهمة -->
-        <section class="add-bar">
-          <input type="text" id="newTaskTitle" placeholder="ما المهمة التالية؟" maxlength="200" />
-          <button id="addBtn" class="btn-primary">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            إضافة
-          </button>
+        <section class="add-wrap">
+          <div class="add-bar">
+            <input type="text" id="newTaskTitle" placeholder="ما المهمة التالية؟" maxlength="200" />
+            <button id="newTaskRemindToggle" class="icon-btn remind-toggle" type="button" title="إضافة تذكير">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            </button>
+            <button id="addBtn" class="btn-primary">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              إضافة
+            </button>
+          </div>
+          <div id="newTaskRemindRow" class="remind-row hidden">
+            <div class="remind-row-label">⏰ وقت التذكير:</div>
+            <input type="datetime-local" id="newTaskRemindAt" class="remind-input" />
+            <div class="remind-presets">
+              <button type="button" class="preset-chip" data-preset="15m">+15 د</button>
+              <button type="button" class="preset-chip" data-preset="1h">+1 ساعة</button>
+              <button type="button" class="preset-chip" data-preset="tomorrow">غداً 9 ص</button>
+              <button type="button" class="preset-chip clear" data-preset="clear">مسح</button>
+            </div>
+          </div>
         </section>
 
         <!-- الفلاتر والبحث -->
@@ -313,6 +332,39 @@
 
       <div class="modal-actions">
         <button class="btn-ghost" data-close="usersModal">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ نافذة الإشعارات والتذكيرات ============ -->
+  <div id="notifModal" class="modal-overlay hidden">
+    <div class="modal notif-modal">
+      <div class="modal-head">
+        <h3>الإشعارات والتذكيرات</h3>
+        <button class="icon-btn modal-close" data-close="notifModal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="notif-status-card">
+        <div class="notif-status-info">
+          <strong id="pushStatusTitle">إشعارات الجهاز</strong>
+          <small id="pushStatusDesc">فعّل الإشعارات لتصلك التذكيرات حتى عند إغلاق التطبيق</small>
+        </div>
+        <div class="notif-status-actions">
+          <button type="button" id="enablePushBtn" class="btn-primary btn-sm">تفعيل</button>
+          <button type="button" id="testPushBtn" class="btn-ghost btn-sm">تجربة</button>
+        </div>
+      </div>
+
+      <div class="notif-list-head">
+        <span>آخر الإشعارات</span>
+        <button type="button" id="markAllReadBtn" class="text-btn">تحديد الكل كمقروء</button>
+      </div>
+      <div id="notifList" class="notif-list"></div>
+
+      <div class="modal-actions">
+        <button class="btn-ghost" data-close="notifModal">إغلاق</button>
       </div>
     </div>
   </div>

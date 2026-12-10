@@ -1,8 +1,15 @@
 node_modules/
 data/
+release/
 .env
 .env.local
 *.log
 *.vbs
+*.jks
+*.keystore
 .DS_Store
 Thumbs.db
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/local.properties

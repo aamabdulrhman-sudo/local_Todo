@@ -1,5 +1,5 @@
-/* مكتب — Service Worker (PWA) */
-const CACHE_NAME = 'office-pwa-v1';
+/* مكتب — Service Worker (PWA + Web Push) */
+const CACHE_NAME = 'office-pwa-v2';
 
 const CORE_ASSETS = [
   '/',
@@ -57,5 +57,46 @@ self.addEventListener('fetch', (event) => {
           return Response.error();
         })
       )
+  );
+});
+
+/* ============ استقبال إشعارات Web Push ============ */
+self.addEventListener('push', (event) => {
+  let data = { title: 'مكتب — تذكير', body: 'لديك إشعار جديد', url: '/' };
+  if (event.data) {
+    try {
+      data = Object.assign(data, event.data.json());
+    } catch {
+      data.body = event.data.text();
+    }
+  }
+
+  const options = {
+    body: data.body || '',
+    icon: '/icons/icon-192.png',
+    badge: '/icons/favicon-32.png',
+    dir: 'rtl',
+    lang: 'ar',
+    tag: data.tag || 'office-notif',
+    renotify: true,
+    vibrate: [200, 100, 200],
+    data: { url: data.url || '/', taskId: data.taskId || null },
+  };
+
+  event.waitUntil(self.registration.showNotification(data.title || 'مكتب', options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
+    })
   );
 });

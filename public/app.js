@@ -20,8 +20,14 @@ function applyTheme(t) {
   document.querySelectorAll('.theme-option').forEach((o) =>
     o.classList.toggle('active', o.dataset.setTheme === t)
   );
+  const color = THEME_COLORS[t] || '#2563eb';
   const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) metaTheme.setAttribute('content', THEME_COLORS[t] || '#2563eb');
+  if (metaTheme) metaTheme.setAttribute('content', color);
+  try {
+    if (window.AndroidBridge && typeof window.AndroidBridge.setThemeColor === 'function') {
+      window.AndroidBridge.setThemeColor(color);
+    }
+  } catch {}
 }
 
 applyTheme((function () {
@@ -42,6 +48,7 @@ const ICONS = {
   calendar:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
   user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
 };
 
 let me = null;
@@ -109,6 +116,43 @@ function formatDate(dateStr) {
   return d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+function toLocalInputValue(isoStr) {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  if (isNaN(d)) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatDateTime(isoStr) {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  if (isNaN(d)) return isoStr;
+  return d.toLocaleString('ar-EG', {
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+function formatNotifTime(str) {
+  if (!str) return '';
+  const iso = str.includes('T') ? str : str.replace(' ', 'T') + 'Z';
+  const d = new Date(iso);
+  if (isNaN(d)) return str;
+  return d.toLocaleString('ar-EG', {
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+function isAndroidNative() {
+  return !!(window.AndroidBridge && typeof window.AndroidBridge.isAndroidApp === 'function');
+}
+
 function currentList() {
   return lists.find((l) => l.id === currentListId) || null;
 }
@@ -141,6 +185,7 @@ function enterApp(user) {
   $('#adminSection').classList.toggle('hidden', user.role !== 'admin');
   show('#view-app');
   loadLists();
+  initNotificationsForUser();
 }
 
 // ============ القوائم الجانبية ============
@@ -340,6 +385,16 @@ function buildTaskCard(t, inSharedList) {
     meta.appendChild(due);
   }
 
+  if (t.remind_at) {
+    const rem = document.createElement('span');
+    rem.className = 'remind-tag' + (t.reminded ? ' sent' : '');
+    rem.innerHTML = ICONS.bell;
+    rem.appendChild(
+      document.createTextNode(t.reminded ? `تم التذكير — ${formatDateTime(t.remind_at)}` : formatDateTime(t.remind_at))
+    );
+    meta.appendChild(rem);
+  }
+
   // من أضاف المهمة (في القوائم المشتركة)
   if (inSharedList && t.owner_name) {
     const owner = document.createElement('span');
@@ -411,6 +466,10 @@ function buildEditCard(t) {
       </select>
       <input type="date" class="edit-due" />
     </div>
+    <div class="edit-remind-wrap">
+      <label>⏰ وقت التذكير:</label>
+      <input type="datetime-local" class="edit-remind" />
+    </div>
     <div class="edit-actions">
       <button class="btn-primary" type="button">حفظ</button>
       <button class="btn-ghost" type="button">إلغاء</button>
@@ -420,16 +479,19 @@ function buildEditCard(t) {
   wrap.querySelector('.edit-title').value = t.title;
   wrap.querySelector('.edit-desc').value = t.description;
   wrap.querySelector('.edit-due').value = t.due_date || '';
+  wrap.querySelector('.edit-remind').value = toLocalInputValue(t.remind_at);
 
   wrap.querySelector('.btn-primary').addEventListener('click', async () => {
     const title = wrap.querySelector('.edit-title').value.trim();
     if (!title) return toast('عنوان المهمة مطلوب');
+    const remindVal = wrap.querySelector('.edit-remind').value;
     const data = {
       title,
       description: wrap.querySelector('.edit-desc').value.trim(),
       status: wrap.querySelector('.edit-status').value,
       priority: wrap.querySelector('.edit-priority').value,
       due_date: wrap.querySelector('.edit-due').value || null,
+      remind_at: remindVal ? new Date(remindVal).toISOString() : null,
     };
     try {
       await updateTask(t.id, data);
@@ -458,6 +520,7 @@ async function updateTask(id, data) {
   try {
     await api(`/api/tasks/${id}`, { method: 'PUT', body: data });
     loadCurrentView();
+    loadNotifications();
   } catch (e) {
     toast(e.message);
   }
@@ -469,24 +532,76 @@ async function deleteTask(t) {
     await api(`/api/tasks/${t.id}`, { method: 'DELETE' });
     if (editingId === t.id) editingId = null;
     loadCurrentView();
+    loadNotifications();
     toast('تم حذف المهمة');
   } catch (e) {
     toast(e.message);
   }
 }
 
-// ============ إنشاء مهمة ============
+// ============ إنشاء مهمة + تذكير سريع ============
+function updateRemindToggleState() {
+  const hasVal = !!$('#newTaskRemindAt').value;
+  $('#newTaskRemindToggle').classList.toggle('has-remind', hasVal);
+}
+
+$('#newTaskRemindToggle').addEventListener('click', () => {
+  const row = $('#newTaskRemindRow');
+  row.classList.toggle('hidden');
+  if (!row.classList.contains('hidden') && !$('#newTaskRemindAt').value) {
+    const d = new Date(Date.now() + 60 * 60 * 1000);
+    $('#newTaskRemindAt').value = toLocalInputValue(d.toISOString());
+    updateRemindToggleState();
+  }
+});
+
+$('#newTaskRemindAt').addEventListener('change', updateRemindToggleState);
+
+document.querySelectorAll('.preset-chip').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const p = btn.dataset.preset;
+    const input = $('#newTaskRemindAt');
+    if (p === 'clear') {
+      input.value = '';
+      $('#newTaskRemindRow').classList.add('hidden');
+    } else if (p === '15m') {
+      input.value = toLocalInputValue(new Date(Date.now() + 15 * 60 * 1000).toISOString());
+    } else if (p === '1h') {
+      input.value = toLocalInputValue(new Date(Date.now() + 60 * 60 * 1000).toISOString());
+    } else if (p === 'tomorrow') {
+      const d = new Date();
+      d.setDate(d.getDate() + 1);
+      d.setHours(9, 0, 0, 0);
+      input.value = toLocalInputValue(d.toISOString());
+    }
+    updateRemindToggleState();
+  });
+});
+
 function addTask() {
   const input = $('#newTaskTitle');
   const title = input.value.trim();
   if (!title) return;
   const body = { title };
   if (currentListId) body.list_id = currentListId;
+  const remindVal = $('#newTaskRemindAt').value;
+  if (remindVal) body.remind_at = new Date(remindVal).toISOString();
+
   api('/api/tasks', { method: 'POST', body })
     .then(() => {
       input.value = '';
+      $('#newTaskRemindAt').value = '';
+      $('#newTaskRemindRow').classList.add('hidden');
+      updateRemindToggleState();
       loadCurrentView();
-      toast(currentListId ? 'تمت إضافة المهمة للقائمة المشتركة' : 'تمت إضافة المهمة');
+      loadNotifications();
+      toast(
+        body.remind_at
+          ? 'تمت إضافة المهمة مع التذكير ⏰'
+          : currentListId
+            ? 'تمت إضافة المهمة للقائمة المشتركة'
+            : 'تمت إضافة المهمة'
+      );
     })
     .catch((e) => toast(e.message));
 }
@@ -904,6 +1019,7 @@ function sessionInstallDismissed() {
 }
 
 function installAvailable() {
+  if (isAndroidNative()) return false;
   return !isStandalone && (isIOS || !!deferredInstallPrompt);
 }
 
@@ -1022,10 +1138,291 @@ $('#loginForm').addEventListener('submit', async (e) => {
 });
 
 $('#logoutBtn').addEventListener('click', async () => {
+  closeNotificationStream();
+  try {
+    if (isAndroidNative() && typeof window.AndroidBridge.onAuthStateChanged === 'function') {
+      window.AndroidBridge.onAuthStateChanged(false);
+    }
+  } catch {}
   try {
     await api('/api/logout', { method: 'POST' });
   } catch {}
   location.reload();
+});
+
+// ============ الإشعارات والتذكيرات (Web Push + SSE + Android) ============
+let notifStream = null;
+let cachedNotifications = [];
+let hasActiveWebPush = false;
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) outputArray[i] = rawData.charCodeAt(i);
+  return outputArray;
+}
+
+function playNotificationBeep() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, ctx.currentTime);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.25);
+  } catch {}
+}
+
+function closeNotificationStream() {
+  if (notifStream) {
+    try {
+      notifStream.close();
+    } catch {}
+    notifStream = null;
+  }
+}
+
+function connectNotificationStream() {
+  closeNotificationStream();
+  if (!me || typeof EventSource === 'undefined') return;
+  try {
+    notifStream = new EventSource('/api/notifications/stream');
+    notifStream.addEventListener('notification', (ev) => {
+      try {
+        const n = JSON.parse(ev.data);
+        toast(`${n.title}${n.body ? ' — ' + n.body : ''}`);
+        playNotificationBeep();
+        if (isAndroidNative() && typeof window.AndroidBridge.showNotification === 'function') {
+          window.AndroidBridge.showNotification(n.title || 'مكتب', n.body || '', Number(n.id) || Date.now());
+        } else if (
+          !hasActiveWebPush &&
+          'Notification' in window &&
+          Notification.permission === 'granted'
+        ) {
+          new Notification(n.title || 'مكتب', { body: n.body || '', icon: '/icons/icon-192.png' });
+        }
+        loadNotifications();
+      } catch {}
+    });
+  } catch {}
+}
+
+async function initNotificationsForUser() {
+  try {
+    if (isAndroidNative() && typeof window.AndroidBridge.onAuthStateChanged === 'function') {
+      window.AndroidBridge.onAuthStateChanged(true);
+    }
+  } catch {}
+  connectNotificationStream();
+  await loadNotifications();
+  await refreshPushStatus(true);
+}
+
+async function loadNotifications() {
+  if (!me) return;
+  try {
+    const data = await api('/api/notifications');
+    cachedNotifications = data.notifications || [];
+    const count = Number(data.unreadCount || 0);
+    const badge = $('#notifBadge');
+    badge.textContent = count > 99 ? '99+' : String(count);
+    badge.classList.toggle('hidden', count <= 0);
+    renderNotifications();
+
+    // مزامنة التذكيرات القادمة مع تطبيق أندرويد (AlarmManager)
+    if (isAndroidNative() && typeof window.AndroidBridge.syncReminders === 'function') {
+      window.AndroidBridge.syncReminders(JSON.stringify(data.upcomingReminders || []));
+    }
+  } catch {}
+}
+
+function renderNotifications() {
+  const wrap = $('#notifList');
+  if (!wrap) return;
+  wrap.innerHTML = '';
+  if (!cachedNotifications.length) {
+    wrap.innerHTML = '<div class="search-empty">لا توجد إشعارات بعد</div>';
+    return;
+  }
+  for (const n of cachedNotifications) {
+    const item = document.createElement('div');
+    item.className = 'notif-item' + (n.is_read ? '' : ' unread');
+
+    if (!n.is_read) {
+      const dot = document.createElement('span');
+      dot.className = 'notif-dot';
+      item.appendChild(dot);
+    }
+
+    const body = document.createElement('div');
+    body.className = 'notif-item-body';
+    const title = document.createElement('div');
+    title.className = 'notif-item-title';
+    title.textContent = n.title;
+    const desc = document.createElement('div');
+    desc.className = 'notif-item-desc';
+    desc.textContent = n.body;
+    const time = document.createElement('div');
+    time.className = 'notif-item-time';
+    time.textContent = formatNotifTime(n.created_at);
+
+    body.appendChild(title);
+    if (n.body) body.appendChild(desc);
+    body.appendChild(time);
+    item.appendChild(body);
+
+    item.addEventListener('click', async () => {
+      if (!n.is_read) {
+        await api(`/api/notifications/${n.id}/read`, { method: 'POST' }).catch(() => {});
+        loadNotifications();
+      }
+    });
+    wrap.appendChild(item);
+  }
+}
+
+async function subscribeWebPush() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    throw new Error('المتصفح لا يدعم إشعارات الخلفية');
+  }
+  const { publicKey } = await api('/api/push/vapid-public-key');
+  if (!publicKey) throw new Error('مفتاح الإشعارات غير متوفر على الخادم');
+
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(publicKey),
+    });
+  }
+  await api('/api/push/subscribe', { method: 'POST', body: sub.toJSON() });
+  hasActiveWebPush = true;
+}
+
+async function refreshPushStatus(silentResync = false) {
+  const titleEl = $('#pushStatusTitle');
+  const descEl = $('#pushStatusDesc');
+  const btn = $('#enablePushBtn');
+  if (!titleEl || !descEl || !btn) return;
+
+  if (isAndroidNative()) {
+    const granted =
+      typeof window.AndroidBridge.hasNotificationPermission === 'function' &&
+      window.AndroidBridge.hasNotificationPermission();
+    if (granted) {
+      titleEl.textContent = 'إشعارات تطبيق أندرويد مفعّلة ✓';
+      descEl.textContent = 'ستصلك التذكيرات وإشعارات القوائم المشتركة حتى عند إغلاق التطبيق.';
+      btn.textContent = 'مفعّلة ✓';
+      btn.disabled = true;
+    } else {
+      titleEl.textContent = 'إشعارات تطبيق أندرويد غير مفعّلة';
+      descEl.textContent = 'اضغط تفعيل لمنح صلاحية الإشعارات والتذكيرات.';
+      btn.textContent = 'تفعيل';
+      btn.disabled = false;
+    }
+    return;
+  }
+
+  if (!('Notification' in window)) {
+    titleEl.textContent = 'الإشعارات غير مدعومة في هذا المتصفح';
+    descEl.textContent = isIOS
+      ? 'على آيفون: أضف التطبيق إلى الشاشة الرئيسية أولاً لتفعيل الإشعارات.'
+      : 'يمكنك متابعة الإشعارات من داخل التطبيق مباشرة.';
+    btn.classList.add('hidden');
+    return;
+  }
+
+  btn.classList.remove('hidden');
+  if (Notification.permission === 'denied') {
+    titleEl.textContent = 'الإشعارات محظورة من إعدادات المتصفح';
+    descEl.textContent = 'يرجى السماح بالإشعارات لهذا الموقع من إعدادات المتصفح ثم إعادة المحاولة.';
+    btn.textContent = 'محظورة';
+    btn.disabled = true;
+    return;
+  }
+
+  if (Notification.permission === 'granted') {
+    if (silentResync && 'serviceWorker' in navigator && 'PushManager' in window) {
+      subscribeWebPush().catch(() => {});
+    }
+    titleEl.textContent = 'إشعارات الجهاز مفعّلة ✓';
+    descEl.textContent = 'ستصلك تذكيرات المهام وإشعارات الفريق تلقائياً على هذا الجهاز.';
+    btn.textContent = 'مفعّلة ✓';
+    btn.disabled = true;
+    return;
+  }
+
+  titleEl.textContent = 'إشعارات الجهاز غير مفعّلة';
+  descEl.textContent = 'فعّل الإشعارات لتصلك التذكيرات حتى عند إغلاق المتصفح.';
+  btn.textContent = 'تفعيل';
+  btn.disabled = false;
+}
+
+// استقبال تحديث الصلاحية من تطبيق أندرويد
+window.onAndroidNotificationPermission = () => {
+  refreshPushStatus(false);
+  loadNotifications();
+};
+
+$('#notifBtn').addEventListener('click', () => {
+  openModal('notifModal');
+  loadNotifications();
+  refreshPushStatus(false);
+});
+
+$('#enablePushBtn').addEventListener('click', async () => {
+  if (isAndroidNative()) {
+    try {
+      window.AndroidBridge.requestNotificationPermission();
+    } catch {}
+    return;
+  }
+  if (!('Notification' in window)) return toast('المتصفح لا يدعم الإشعارات');
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') {
+    toast('لم يتم منح صلاحية الإشعارات');
+    refreshPushStatus(false);
+    return;
+  }
+  try {
+    if ('serviceWorker' in navigator && 'PushManager' in window) {
+      await subscribeWebPush();
+    }
+    toast('تم تفعيل الإشعارات بنجاح 🔔');
+  } catch (e) {
+    toast(e.message || 'تم تفعيل إشعارات المتصفح');
+  }
+  refreshPushStatus(false);
+});
+
+$('#testPushBtn').addEventListener('click', async () => {
+  try {
+    await api('/api/push/test', { method: 'POST' });
+    toast('تم إرسال الإشعار التجريبي 🔔');
+    loadNotifications();
+  } catch (e) {
+    toast(e.message);
+  }
+});
+
+$('#markAllReadBtn').addEventListener('click', async () => {
+  try {
+    await api('/api/notifications/read-all', { method: 'POST' });
+    loadNotifications();
+    toast('تم تحديد جميع الإشعارات كمقروءة');
+  } catch (e) {
+    toast(e.message);
+  }
 });
 
 // ============ بدء التشغيل ============
