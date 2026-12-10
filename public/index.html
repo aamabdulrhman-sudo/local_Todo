@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-theme="blue">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>مكتب — إدارة المهام</title>
+  <meta name="description" content="نظام إدارة مهام المكتب — مهامك الشخصية والقوائم المشتركة" />
+
+  <!-- PWA: تثبيت كتطبيق -->
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#2563eb" id="metaTheme" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+
+  <!-- iOS: أيقونة الشاشة الرئيسية ووضع التطبيق -->
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="مكتب" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+
+  <!-- ============ شاشة إنشاء حساب المدير (أول تشغيل) ============ -->
+  <section id="view-setup" class="auth-view hidden">
+    <div class="auth-card">
+      <div class="auth-logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+      </div>
+      <h1>مكتب</h1>
+      <p class="auth-sub">أهلاً بك في نظام إدارة مهام المكتب</p>
+
+      <div class="setup-notice">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
+        <span>أول تشغيل: أنشئ حساب <strong>مدير المنصة</strong> — يُنفَّذ مرة واحدة فقط. بعدها يمكنك من لوحة المدير إنشاء حسابات للمستخدمين.</span>
+      </div>
+
+      <form id="setupForm" novalidate>
+        <label>
+          <span>الاسم الكامل</span>
+          <input type="text" id="setupName" placeholder="مثال: عبدالرحمن" autocomplete="name" />
+        </label>
+        <label>
+          <span>اسم المستخدم</span>
+          <input type="text" id="setupUsername" placeholder="3 أحرف على الأقل" autocomplete="username" required />
+        </label>
+        <label>
+          <span>كلمة المرور</span>
+          <input type="password" id="setupPassword" placeholder="6 أحرف على الأقل" autocomplete="new-password" required />
+        </label>
+        <label>
+          <span>تأكيد كلمة المرور</span>
+          <input type="password" id="setupConfirm" placeholder="أعد كتابة كلمة المرور" autocomplete="new-password" required />
+        </label>
+        <div id="setupError" class="form-error hidden"></div>
+        <button type="submit" class="btn-primary btn-block" id="setupBtn">إنشاء حساب المدير والدخول</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- ============ شاشة تسجيل الدخول ============ -->
+  <section id="view-login" class="auth-view hidden">
+    <div class="auth-card">
+      <div class="auth-logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+      </div>
+      <h1>مكتب</h1>
+      <p class="auth-sub">تسجيل الدخول إلى لوحة إدارة المهام</p>
+
+      <form id="loginForm" novalidate>
+        <label>
+          <span>اسم المستخدم</span>
+          <input type="text" id="loginUsername" autocomplete="username" required />
+        </label>
+        <label>
+          <span>كلمة المرور</span>
+          <input type="password" id="loginPassword" autocomplete="current-password" required />
+        </label>
+        <div id="loginError" class="form-error hidden"></div>
+        <button type="submit" class="btn-primary btn-block" id="loginBtn">دخول</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- ============ التطبيق الرئيسي ============ -->
+  <section id="view-app" class="app-view hidden">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>
+        </span>
+        <span class="brand-name">مكتب</span>
+      </div>
+      <div class="topbar-right">
+        <span class="user-chip" id="userName"></span>
+        <span class="role-badge hidden" id="roleBadge">مدير</span>
+        <button id="topbarInstallBtn" class="icon-btn hidden" title="تثبيت التطبيق على جهازك">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        </button>
+        <button id="themeBtn" class="icon-btn" title="تبديل الثيم">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+        </button>
+        <button id="logoutBtn" class="icon-btn" title="تسجيل الخروج">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="themeMenu" class="theme-menu hidden">
+      <div class="theme-menu-title">اختر الثيم</div>
+      <button class="theme-option" data-set-theme="blue"><span class="swatch swatch-blue"></span> أزرق</button>
+      <button class="theme-option" data-set-theme="dark"><span class="swatch swatch-dark"></span> داكن</button>
+      <button class="theme-option" data-set-theme="amber"><span class="swatch swatch-amber"></span> عنبري</button>
+      <button class="theme-option" data-set-theme="teal"><span class="swatch swatch-teal"></span> تركوازي</button>
+      <button class="theme-option" data-set-theme="purple"><span class="swatch swatch-purple"></span> بنفسجي</button>
+    </div>
+
+    <div class="layout">
+      <!-- القائمة الجانبية -->
+      <aside class="sidebar">
+        <nav class="side-nav">
+          <button class="list-item active" id="personalItem" data-list="">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            <span class="list-item-name">مهامي</span>
+            <span class="list-count" id="personalCount">0</span>
+          </button>
+        </nav>
+
+        <div class="side-section">
+          <div class="side-head">
+            <span class="side-title">القوائم المشتركة</span>
+            <button id="createListBtn" class="icon-btn sm" title="قائمة جديدة">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            </button>
+          </div>
+          <div id="listItems" class="list-items"></div>
+        </div>
+
+        <div class="side-section" id="adminSection">
+          <div class="side-head">
+            <span class="side-title">إدارة المستخدمين</span>
+            <button id="manageUsersBtn" class="icon-btn sm" title="إدارة المستخدمين">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- المحتوى الرئيسي -->
+      <main class="container">
+        <div class="view-header">
+          <div>
+            <h2 id="viewTitle">مهامي</h2>
+            <p class="view-sub" id="viewSub"></p>
+          </div>
+          <div class="view-actions">
+            <button id="shareBtn" class="btn-ghost hidden">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
+              مشاركة
+            </button>
+            <button id="deleteListBtn" class="icon-btn danger hidden" title="حذف القائمة">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- الإحصائيات -->
+        <section class="stats" id="stats"></section>
+
+        <!-- إضافة مهمة -->
+        <section class="add-bar">
+          <input type="text" id="newTaskTitle" placeholder="ما المهمة التالية؟" maxlength="200" />
+          <button id="addBtn" class="btn-primary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            إضافة
+          </button>
+        </section>
+
+        <!-- الفلاتر والبحث -->
+        <section class="filters">
+          <div class="chips" id="chips">
+            <button class="chip active" data-status="all">الكل</button>
+            <button class="chip" data-status="todo">قيد الانتظار</button>
+            <button class="chip" data-status="in_progress">قيد التنفيذ</button>
+            <button class="chip" data-status="done">منجزة</button>
+          </div>
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="text" id="searchInput" placeholder="بحث في المهام..." />
+          </div>
+        </section>
+
+        <!-- قائمة المهام -->
+        <ul id="taskList" class="task-list"></ul>
+
+        <!-- حالة فارغة -->
+        <div id="emptyState" class="empty hidden">
+          <div class="empty-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          </div>
+          <p id="emptyText">لا توجد مهام هنا</p>
+        </div>
+      </main>
+    </div>
+  </section>
+
+  <!-- ============ نافذة إنشاء قائمة ============ -->
+  <div id="listModal" class="modal-overlay hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>قائمة مهام جديدة</h3>
+        <button class="icon-btn modal-close" data-close="listModal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form id="listForm">
+        <label>
+          <span>اسم القائمة</span>
+          <input type="text" id="listName" placeholder="مثال: مشروع الموقع الجديد" maxlength="60" />
+        </label>
+        <div class="vis-options">
+          <label class="vis-option">
+            <input type="radio" name="visibility" value="private" checked />
+            <span>
+              <strong>قائمة خاصة</strong>
+              <small>أنت فقط + من تشاركه بالاسم</small>
+            </span>
+          </label>
+          <label class="vis-option">
+            <input type="radio" name="visibility" value="public" />
+            <span>
+              <strong>قائمة عامة</strong>
+              <small>متاحة لكل مستخدمي المنصة</small>
+            </span>
+          </label>
+        </div>
+        <div id="listError" class="form-error hidden"></div>
+        <div class="modal-actions">
+          <button type="submit" class="btn-primary">إنشاء القائمة</button>
+          <button type="button" class="btn-ghost" data-close="listModal">إلغاء</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ============ نافذة المشاركة ============ -->
+  <div id="shareModal" class="modal-overlay hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="shareTitle">مشاركة القائمة</h3>
+        <button class="icon-btn modal-close" data-close="shareModal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="share-search">
+        <div class="search-box big">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="text" id="shareSearch" placeholder="ابحث عن اسم مستخدم للمشاركة معه..." autocomplete="off" />
+        </div>
+        <div id="shareResults" class="share-results"></div>
+      </div>
+
+      <div class="members-head">أعضاء القائمة <span class="member-count" id="memberCount">0</span></div>
+      <div id="memberList" class="member-list"></div>
+
+      <div class="modal-actions">
+        <button class="btn-ghost" data-close="shareModal">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ نافذة إدارة المستخدمين (مدير) ============ -->
+  <div id="usersModal" class="modal-overlay hidden">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>إدارة المستخدمين</h3>
+        <button class="icon-btn modal-close" data-close="usersModal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <form id="userForm">
+        <div class="form-row">
+          <label>
+            <span>الاسم الكامل</span>
+            <input type="text" id="newUserName" placeholder="مثال: أحمد السالم" maxlength="60" />
+          </label>
+          <label>
+            <span>اسم المستخدم</span>
+            <input type="text" id="newUserUsername" placeholder="3 أحرف على الأقل" maxlength="30" />
+          </label>
+          <label>
+            <span>كلمة المرور</span>
+            <input type="password" id="newUserPassword" placeholder="6 أحرف على الأقل" />
+          </label>
+        </div>
+        <div id="userError" class="form-error hidden"></div>
+        <div class="modal-actions">
+          <button type="submit" class="btn-primary">إنشاء حساب</button>
+        </div>
+      </form>
+
+      <div class="users-head">حسابات موجودة <span class="member-count" id="usersCount">0</span></div>
+      <div id="usersList" class="member-list"></div>
+
+      <div class="modal-actions">
+        <button class="btn-ghost" data-close="usersModal">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- شريط تثبيت التطبيق -->
+  <div id="installBanner" class="install-banner hidden">
+    <div class="install-banner-body">
+      <span class="install-banner-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+      </span>
+      <div class="install-banner-text">
+        <strong>ثبّت تطبيق "مكتب" على جهازك</strong>
+        <span id="installBannerHint"></span>
+      </div>
+      <button id="installInstallBtn" class="install-btn hidden">تثبيت</button>
+      <button id="installCloseBtn" class="icon-btn" title="إغلاق">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
