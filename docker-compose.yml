@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: todo-office:latest
+    pull_policy: build
     container_name: todo-office
     restart: unless-stopped
     ports:
