@@ -1529,10 +1529,11 @@ on('#testWaBtn', 'click', async () => {
 });
 
 function updateAdminWaProviderFields() {
-  const p = ($('#waProvider') && $('#waProvider').value) || 'none';
-  if ($('#waUrlGroup')) $('#waUrlGroup').classList.toggle('hidden', p === 'none' || p === 'meta');
+  const p = ($('#waProvider') && $('#waProvider').value) || 'native';
+  if ($('#waUrlGroup')) $('#waUrlGroup').classList.toggle('hidden', p === 'none' || p === 'meta' || p === 'native');
   if ($('#waSessionGroup')) $('#waSessionGroup').classList.toggle('hidden', p !== 'waha' && p !== 'evolution');
   if ($('#waMetaGroup')) $('#waMetaGroup').classList.toggle('hidden', p !== 'meta');
+  if ($('#waKeyGroup')) $('#waKeyGroup').classList.toggle('hidden', p === 'none' || p === 'native');
 }
 
 on('#waProvider', 'change', updateAdminWaProviderFields);
@@ -1577,7 +1578,7 @@ on('#adminWaForm', 'submit', async (e) => {
   }
 });
 
-// ============ ربط WAHA بالـ QR مباشرة للمدير ============
+// ============ ربط الواتساب المدمج (QR + كود 8 أرقام) ============
 let waQrPollTimer = null;
 
 function stopWaQrPoll() {
@@ -1587,112 +1588,158 @@ function stopWaQrPoll() {
   }
 }
 
-async function refreshWaLiveStatus() {
+function startWaPoll() {
+  stopWaQrPoll();
+  waQrPollTimer = setInterval(async () => {
+    const modal = $('#notifModal');
+    if (!modal || modal.classList.contains('hidden')) {
+      stopWaQrPoll();
+      return;
+    }
+    await refreshWaLiveStatus();
+  }, 3000);
+}
+
+function renderWaState(st) {
   const pill = $('#waStatusPill');
   const sub = $('#waStatusSub');
   const qrBox = $('#waQrBox');
+  const qrImg = $('#waQrImg');
+  const codeBox = $('#waPairCodeBox');
+  const codeVal = $('#waPairCodeValue');
+  const pairSection = $('#waPairSection');
   const logoutBtn = $('#waLogoutBtn');
   const showQrBtn = $('#waShowQrBtn');
+  const errEl = $('#waLiveError');
   if (!pill) return;
 
+  hideFormError(errEl);
+  pill.className = 'wa-status-pill';
+
+  if (st.connected) {
+    stopWaQrPoll();
+    pill.classList.add('ok');
+    pill.textContent = 'متصل وجاهز ✅';
+    const who = st.me && (st.me.name || st.me.id) ? ` (${st.me.name || st.me.id})` : '';
+    if (sub) sub.textContent = `واتساب النظام مربوط ويعمل مباشرة لإرسال التذكيرات${who}.`;
+    if (qrBox) qrBox.classList.add('hidden');
+    if (codeBox) codeBox.classList.add('hidden');
+    if (pairSection) pairSection.classList.add('hidden');
+    if (showQrBtn) showQrBtn.classList.add('hidden');
+    if (logoutBtn) logoutBtn.classList.toggle('hidden', st.provider !== 'native');
+    return;
+  }
+
+  if (pairSection) pairSection.classList.toggle('hidden', st.provider === 'none');
+  if (logoutBtn) logoutBtn.classList.add('hidden');
+
+  if (st.status === 'QR' && st.qrDataUrl) {
+    pill.classList.add('warn');
+    pill.textContent = 'امسح رمز QR 📱';
+    if (sub) sub.textContent = 'افتح واتساب ← الأجهزة المرتبطة ← ربط جهاز وامسح الرمز بالأسفل.';
+    if (qrImg) qrImg.src = st.qrDataUrl;
+    if (qrBox) qrBox.classList.remove('hidden');
+    if (codeBox) codeBox.classList.add('hidden');
+    if (showQrBtn) showQrBtn.classList.remove('hidden');
+    return;
+  }
+
+  if (st.status === 'PAIRING' && st.pairingCode) {
+    pill.classList.add('warn');
+    pill.textContent = 'أدخل كود الربط 🔑';
+    if (sub) sub.textContent = 'أدخل الكود التالي في تطبيق واتساب على جوالك خلال دقيقة لإتمام الربط.';
+    if (codeVal) codeVal.textContent = st.pairingCode;
+    if (codeBox) codeBox.classList.remove('hidden');
+    if (qrBox) qrBox.classList.add('hidden');
+    if (showQrBtn) showQrBtn.classList.remove('hidden');
+    return;
+  }
+
+  if (st.status === 'CONNECTING') {
+    pill.classList.add('warn');
+    pill.textContent = 'جاري الاتصال...';
+    if (sub) sub.textContent = 'جاري تجهيز الاتصال مع واتساب...';
+    if (showQrBtn) showQrBtn.classList.remove('hidden');
+    return;
+  }
+
+  if (st.status === 'DISABLED') {
+    pill.classList.add('err');
+    pill.textContent = 'متوقف';
+    if (sub) sub.textContent = 'الربط المباشر متوقف — يمكنك تفعيله من الإعدادات المتقدمة أو استخراج كود الربط مباشرة.';
+    if (qrBox) qrBox.classList.add('hidden');
+    if (codeBox) codeBox.classList.add('hidden');
+    return;
+  }
+
+  pill.classList.add('warn');
+  pill.textContent = st.status === 'LOGGED_OUT' ? 'تم الفصل' : 'غير مربوط بعد';
+  if (sub) sub.textContent = 'أدخل رقم واتساب النظام واضغط «استخراج الكود» أو اضغط «الربط بمسح رمز QR».';
+  if (qrBox) qrBox.classList.add('hidden');
+  if (codeBox) codeBox.classList.add('hidden');
+  if (showQrBtn) showQrBtn.classList.remove('hidden');
+  if (st.error) showFormError(errEl, st.error);
+}
+
+async function refreshWaLiveStatus() {
   try {
     const st = await api('/api/admin/whatsapp/status');
-    pill.className = 'wa-status-pill';
-
-    if (st.connected) {
-      stopWaQrPoll();
-      pill.classList.add('ok');
-      pill.textContent = 'متصل وجاهز ✅';
-      const who = st.me && (st.me.pushName || st.me.id) ? ` (${st.me.pushName || st.me.id.split('@')[0]})` : '';
-      if (sub) sub.textContent = `رقم الواتساب مربوط ويعمل تلقائياً لإرسال التذكيرات${who}.`;
-      if (qrBox) qrBox.classList.add('hidden');
-      if (logoutBtn) logoutBtn.classList.toggle('hidden', st.provider !== 'waha');
-      if (showQrBtn) showQrBtn.classList.add('hidden');
-    } else if (st.status === 'SCAN_QR_CODE' || st.status === 'SCAN_QR') {
-      pill.classList.add('warn');
-      pill.textContent = 'بانتظار مسح QR 📱';
-      if (sub) sub.textContent = 'امسح رمز QR الظاهر أدناه من تطبيق واتساب ← الأجهزة المرتبطة ← ربط جهاز.';
-      if (logoutBtn) logoutBtn.classList.add('hidden');
-      if (showQrBtn) showQrBtn.classList.remove('hidden');
-      loadWaQrImage();
-    } else if (st.status === 'STARTING') {
-      pill.classList.add('warn');
-      pill.textContent = 'جاري التشغيل...';
-      if (sub) sub.textContent = 'جلسة الواتساب قيد التجهيز، انتظر ثوانٍ ثم اضغط تحديث أو إظهار QR.';
-      if (showQrBtn) showQrBtn.classList.remove('hidden');
-      if (logoutBtn) logoutBtn.classList.add('hidden');
-    } else if (st.status === 'DISABLED') {
-      pill.classList.add('err');
-      pill.textContent = 'موقفة';
-      if (sub) sub.textContent = 'اختر WAHA أو مزوّد آخر من الإعدادات المتقدمة بالأسفل لتفعيل الربط.';
-      if (qrBox) qrBox.classList.add('hidden');
-      if (logoutBtn) logoutBtn.classList.add('hidden');
-    } else if (st.status === 'OFFLINE') {
-      pill.classList.add('err');
-      pill.textContent = 'الحاوية غير متصلة';
-      if (sub) sub.textContent = 'تأكد من تشغيل حاوية waha في Docker / Portainer ثم اضغط تحديث الحالة.';
-      if (qrBox) qrBox.classList.add('hidden');
-      if (showQrBtn) showQrBtn.classList.remove('hidden');
-      if (logoutBtn) logoutBtn.classList.add('hidden');
-    } else {
-      pill.classList.add('warn');
-      pill.textContent = 'غير مربوط بعد';
-      if (sub) sub.textContent = 'اضغط «إظهار رمز QR للربط» وامسحه من جوال رقم النظام لبدء إرسال التذكيرات تلقائياً.';
-      if (showQrBtn) showQrBtn.classList.remove('hidden');
-      if (logoutBtn) logoutBtn.classList.add('hidden');
-    }
+    renderWaState(st);
   } catch {
-    pill.className = 'wa-status-pill err';
-    pill.textContent = 'تعذر الفحص';
+    if ($('#waStatusPill')) {
+      $('#waStatusPill').className = 'wa-status-pill err';
+      $('#waStatusPill').textContent = 'تعذر الفحص';
+    }
   }
 }
 
-async function loadWaQrImage() {
-  const qrBox = $('#waQrBox');
-  const qrImg = $('#waQrImg');
-  const qrHint = $('#waQrHint');
-  if (!qrBox || !qrImg) return;
-
+on('#waPairBtn', 'click', async () => {
+  const errEl = $('#waLiveError');
+  hideFormError(errEl);
+  const phone = ($('#waPairPhone') && $('#waPairPhone').value.trim()) || '';
+  if (!phone) return showFormError(errEl, 'أدخل رقم الجوال أولاً (مثال: 05xxxxxxxx)');
+  const btn = $('#waPairBtn');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'جاري الاستخراج...';
+  }
   try {
-    const res = await fetch(`/api/admin/whatsapp/qr?t=${Date.now()}`, { credentials: 'same-origin' });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      if (qrHint) qrHint.textContent = data.error || 'جاري تجهيز رمز QR... انتظر ثوانٍ';
-      qrBox.classList.remove('hidden');
-      return;
+    const st = await api('/api/admin/whatsapp/pair', { method: 'POST', body: { phone } });
+    renderWaState(st);
+    startWaPoll();
+    toast('تم استخراج كود الربط — أدخله في واتساب الآن');
+  } catch (e) {
+    showFormError(errEl, e.message);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'استخراج الكود';
     }
-    const blob = await res.blob();
-    const prevUrl = qrImg.dataset.blobUrl;
-    if (prevUrl) URL.revokeObjectURL(prevUrl);
-    const objUrl = URL.createObjectURL(blob);
-    qrImg.dataset.blobUrl = objUrl;
-    qrImg.src = objUrl;
-    if (qrHint) qrHint.textContent = 'امسح الرمز من واتساب ← الأجهزة المرتبطة ← ربط جهاز';
-    qrBox.classList.remove('hidden');
-  } catch {}
-}
+  }
+});
+
+on('#waCopyCodeBtn', 'click', async () => {
+  const code = ($('#waPairCodeValue') && $('#waPairCodeValue').textContent.trim()) || '';
+  if (!code) return;
+  try {
+    await navigator.clipboard.writeText(code.replace(/-/g, ''));
+    toast('تم نسخ كود الربط ✓');
+  } catch {
+    toast(`الكود: ${code}`);
+  }
+});
 
 on('#waShowQrBtn', 'click', async () => {
+  const errEl = $('#waLiveError');
+  hideFormError(errEl);
   const btn = $('#waShowQrBtn');
   if (btn) btn.disabled = true;
   try {
-    await api('/api/admin/whatsapp/start', { method: 'POST' });
-    toast('جاري تجهيز رمز QR للواتساب...');
-    setTimeout(async () => {
-      await loadWaQrImage();
-      await refreshWaLiveStatus();
-    }, 2200);
-    stopWaQrPoll();
-    waQrPollTimer = setInterval(async () => {
-      const modal = $('#notifModal');
-      if (!modal || modal.classList.contains('hidden')) {
-        stopWaQrPoll();
-        return;
-      }
-      await refreshWaLiveStatus();
-    }, 4500);
+    const st = await api('/api/admin/whatsapp/start', { method: 'POST' });
+    renderWaState(st);
+    startWaPoll();
   } catch (e) {
-    toast(e.message);
+    showFormError(errEl, e.message);
   } finally {
     if (btn) btn.disabled = false;
   }

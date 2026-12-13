@@ -24,7 +24,7 @@
     href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/style.css?v=6" />
+  <link rel="stylesheet" href="/style.css?v=7" />
 </head>
 <body>
 
@@ -566,45 +566,65 @@
         </form>
       </div>
 
-      <!-- تبويب 3: إعداد بوابة الواتساب وربط QR (للمدير فقط) -->
+      <!-- تبويب 3: ربط الواتساب المباشر المدمج (للمدير فقط) -->
       <div id="notifTabGateway" class="notif-tab-panel hidden">
         <div class="prefs-card wa-live-card" id="waLiveCard">
           <div class="prefs-card-head">
-            <strong>📱 ربط رقم الواتساب (مباشر عبر QR)</strong>
+            <strong>📱 ربط واتساب النظام (مباشر ومدمج)</strong>
             <span class="wa-status-pill" id="waStatusPill">جاري الفحص...</span>
           </div>
           <p class="wa-live-sub" id="waStatusSub">
-            استخدم رقم واتساب مخصص للنظام (إرسال فقط) — افتح واتساب ← الأجهزة المرتبطة ← ربط جهاز وامسح الرمز.
+            يعمل مباشرة داخل السيرفر بدون أي حاويات خارجية (وضع إرسال فقط بدون لمس محادثاتك).
           </p>
+
+          <!-- الطريقة 1: ربط بكود 8 أرقام (مناسب لو تستخدم نفس الجوال) -->
+          <div id="waPairSection" class="wa-pair-section">
+            <label>
+              <span>الربط برقم الجوال (كود 8 أرقام — بدون الحاجة لكاميرا)</span>
+              <div class="wa-pair-row">
+                <input type="tel" id="waPairPhone" dir="ltr" placeholder="05xxxxxxxx أو 9665xxxxxxxx" />
+                <button type="button" id="waPairBtn" class="btn-primary btn-sm">استخراج الكود</button>
+              </div>
+            </label>
+            <div id="waPairCodeBox" class="wa-code-box hidden">
+              <div class="wa-code-value" id="waPairCodeValue" dir="ltr">---- ----</div>
+              <button type="button" id="waCopyCodeBtn" class="btn-ghost btn-sm">نسخ الكود</button>
+              <small>افتح واتساب ← الأجهزة المرتبطة ← ربط جهاز ← «الربط برقم الهاتف بدلاً من ذلك» وأدخل الكود.</small>
+            </div>
+          </div>
+
           <div class="wa-live-actions">
-            <button type="button" id="waShowQrBtn" class="btn-primary btn-sm">إظهار رمز QR للربط</button>
+            <button type="button" id="waShowQrBtn" class="btn-ghost btn-sm">أو الربط بمسح رمز QR</button>
             <button type="button" id="waRefreshStatusBtn" class="btn-ghost btn-sm">تحديث الحالة</button>
             <button type="button" id="waLogoutBtn" class="btn-ghost btn-sm hidden" style="color: var(--red);">فصل الرقم</button>
           </div>
+
           <div id="waQrBox" class="wa-qr-box hidden">
             <img id="waQrImg" alt="رمز QR لربط واتساب" />
-            <small id="waQrHint">امسح الرمز من واتساب ← الأجهزة المرتبطة ← ربط جهاز (يتحدث تلقائياً)</small>
+            <small id="waQrHint">امسح الرمز من واتساب ← الأجهزة المرتبطة ← ربط جهاز</small>
           </div>
+          <div id="waLiveError" class="form-error hidden" style="margin-top: 10px; margin-bottom: 0;"></div>
         </div>
 
         <details class="wa-advanced-details">
-          <summary>إعدادات متقدمة للبوابة (WAHA / Evolution / Meta / Webhook)</summary>
+          <summary>إعدادات متقدمة (التبديل إلى Meta Cloud API أو Webhook خارجي)</summary>
           <form id="adminWaForm" class="prefs-form" style="margin-top: 10px;">
             <div class="prefs-card">
               <label>
                 <span>نوع المزوّد</span>
                 <select id="waProvider">
-                  <option value="waha">WAHA (مفعّل تلقائياً مع Docker)</option>
-                  <option value="evolution">Evolution API (Docker)</option>
+                  <option value="native">الربط المباشر المدمج داخل الخادم (موصى به)</option>
                   <option value="meta">Meta WhatsApp Cloud API (رسمي)</option>
                   <option value="webhook">Webhook مخصص (n8n / Make / API)</option>
-                  <option value="none">إيقاف بوابة الواتساب</option>
+                  <option value="evolution">Evolution API خارجي</option>
+                  <option value="waha">WAHA خارجي</option>
+                  <option value="none">إيقاف الواتساب</option>
                 </select>
               </label>
               <div id="waUrlGroup">
                 <label>
                   <span>رابط البوابة (API URL)</span>
-                  <input type="url" id="waApiUrl" dir="ltr" placeholder="http://waha:3000" />
+                  <input type="url" id="waApiUrl" dir="ltr" placeholder="https://..." />
                 </label>
               </div>
               <div id="waSessionGroup">
@@ -629,14 +649,16 @@
                   </label>
                 </div>
               </div>
-              <label>
-                <span>مفتاح API / Access Token <small id="waKeyStatus" style="color: var(--green);"></small></span>
-                <input type="password" id="waApiKey" dir="ltr" placeholder="اتركه فارغاً للإبقاء على المفتاح الحالي" />
-              </label>
+              <div id="waKeyGroup">
+                <label>
+                  <span>مفتاح API / Access Token <small id="waKeyStatus" style="color: var(--green);"></small></span>
+                  <input type="password" id="waApiKey" dir="ltr" placeholder="اتركه فارغاً للإبقاء على المفتاح الحالي" />
+                </label>
+              </div>
             </div>
             <div id="waAdminError" class="form-error hidden"></div>
             <div class="modal-actions">
-              <button type="submit" class="btn-primary">حفظ إعدادات البوابة</button>
+              <button type="submit" class="btn-primary">حفظ إعدادات المزوّد</button>
             </div>
           </form>
         </details>
@@ -666,6 +688,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/app.js?v=6"></script>
+  <script src="/app.js?v=7"></script>
 </body>
 </html>

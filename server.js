@@ -6,6 +6,7 @@ const cookieParser = require('cookie-parser');
 const webpush = require('web-push');
 const path = require('path');
 const fs = require('fs');
+const { createWhatsAppService } = require('./whatsapp');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3999;
@@ -21,6 +22,7 @@ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 const DB_PATH = path.join(DATA_DIR, 'office.db');
 const db = new sqlite3.Database(DB_PATH);
+const waService = createWhatsAppService(DATA_DIR);
 
 // ---------- أدوات مساعدة ----------
 const dbAll = (sql, p = []) => new Promise((res, rej) => db.all(sql, p, (e, r) => (e ? rej(e) : res(r))));
@@ -268,7 +270,7 @@ async function getWhatsAppConfig() {
   const map = {};
   for (const r of rows) map[r.key] = r.value;
   return {
-    provider: map.whatsapp_provider || process.env.WHATSAPP_PROVIDER || 'none',
+    provider: map.whatsapp_provider || process.env.WHATSAPP_PROVIDER || 'native',
     apiUrl: map.whatsapp_api_url || process.env.WHATSAPP_API_URL || '',
     apiKey: map.whatsapp_api_key || process.env.WHATSAPP_API_KEY || '',
     session: map.whatsapp_session || process.env.WHATSAPP_SESSION || 'default',
@@ -293,7 +295,10 @@ async function sendWhatsAppMessage(phone, text) {
   }
   const cfg = await getWhatsAppConfig();
   if (!cfg.provider || cfg.provider === 'none') {
-    return { ok: false, reason: 'not_configured', error: 'بوابة الواتساب غير مُعدّة من قِبل المدير بعد' };
+    return { ok: false, reason: 'not_configured', error: 'ربط الواتساب متوقف حالياً' };
+  }
+  if (cfg.provider === 'native') {
+    return waService.sendMessage(cleanPhone, text);
   }
 
   try {
@@ -1264,8 +1269,11 @@ app.get('/api/settings/reminders', authRequired, async (req, res) => {
         quietEnd: u.quiet_end || '07:00',
         notifySharedTasks: u.notify_shared_tasks !== 0,
       },
-      whatsappGatewayReady: !!(waCfg.provider && waCfg.provider !== 'none'),
-      whatsappProvider: waCfg.provider || 'none',
+      whatsappGatewayReady:
+        waCfg.provider === 'native'
+          ? waService.getStatus().connected
+          : !!(waCfg.provider && waCfg.provider !== 'none'),
+      whatsappProvider: waCfg.provider || 'native',
     });
   } catch {
     res.status(500).json({ error: 'خطأ في الخادم' });
@@ -1377,8 +1385,8 @@ app.get('/api/admin/whatsapp', authRequired, adminOnly, async (_req, res) => {
 app.put('/api/admin/whatsapp', authRequired, adminOnly, async (req, res) => {
   try {
     const b = req.body || {};
-    const allowed = ['none', 'waha', 'evolution', 'meta', 'webhook'];
-    const provider = allowed.includes(b.provider) ? b.provider : 'none';
+    const allowed = ['native', 'none', 'waha', 'evolution', 'meta', 'webhook'];
+    const provider = allowed.includes(b.provider) ? b.provider : 'native';
     await setAppSetting('whatsapp_provider', provider);
     await setAppSetting('whatsapp_api_url', String(b.apiUrl || '').trim());
     if (b.apiKey !== undefined && String(b.apiKey).trim() !== '') {
@@ -1396,125 +1404,46 @@ app.put('/api/admin/whatsapp', authRequired, adminOnly, async (req, res) => {
   }
 });
 
-// ---------- حالة ربط WAHA وعرض رمز QR مباشرة للمدير ----------
-async function wahaFetch(cfg, endpoint, opts = {}) {
-  const base = String(cfg.apiUrl || '').replace(/\/+$/, '');
-  const headers = Object.assign({}, opts.headers || {});
-  if (cfg.apiKey) headers['X-Api-Key'] = cfg.apiKey;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), opts.timeoutMs || 10000);
-  try {
-    return await fetch(`${base}${endpoint}`, {
-      method: opts.method || 'GET',
-      headers,
-      body: opts.body,
-      signal: controller.signal,
-    });
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
+// ---------- حالة ربط الواتساب المدمج (QR + كود 8 أرقام مباشر من الخادم) ----------
 app.get('/api/admin/whatsapp/status', authRequired, adminOnly, async (_req, res) => {
   try {
     const cfg = await getWhatsAppConfig();
-    if (!cfg.provider || cfg.provider === 'none') {
+    if (cfg.provider === 'none') {
       return res.json({ provider: 'none', status: 'DISABLED', connected: false });
     }
-    if (cfg.provider !== 'waha') {
-      return res.json({ provider: cfg.provider, status: 'CONFIGURED', connected: true });
+    if (cfg.provider === 'native') {
+      return res.json(waService.getStatus());
     }
-    if (!cfg.apiUrl) {
-      return res.json({ provider: 'waha', status: 'NOT_CONFIGURED', connected: false });
-    }
-
-    const session = encodeURIComponent(cfg.session || 'default');
-    const r = await wahaFetch(cfg, `/api/sessions/${session}`);
-    if (r.status === 404) {
-      return res.json({ provider: 'waha', status: 'STOPPED', connected: false });
-    }
-    if (!r.ok) {
-      return res.json({ provider: 'waha', status: 'ERROR', connected: false, error: `HTTP ${r.status}` });
-    }
-    const data = await r.json().catch(() => ({}));
-    const st = String(data.status || 'UNKNOWN').toUpperCase();
-    res.json({
-      provider: 'waha',
-      status: st,
-      connected: st === 'WORKING',
-      me: data.me || null,
-    });
+    return res.json({ provider: cfg.provider, status: 'CONFIGURED', connected: true });
   } catch (e) {
-    res.json({ provider: 'waha', status: 'OFFLINE', connected: false, error: e.message });
+    res.json({ provider: 'native', status: 'ERROR', connected: false, error: e.message });
   }
 });
 
 app.post('/api/admin/whatsapp/start', authRequired, adminOnly, async (_req, res) => {
   try {
-    const cfg = await getWhatsAppConfig();
-    if (cfg.provider !== 'waha' || !cfg.apiUrl) {
-      return res.status(400).json({ error: 'بوابة WAHA غير مفعّلة' });
-    }
-    const sessionName = cfg.session || 'default';
-    const encoded = encodeURIComponent(sessionName);
-
-    let r = await wahaFetch(cfg, `/api/sessions/${encoded}/start`, { method: 'POST' });
-    if (r.status === 404) {
-      r = await wahaFetch(cfg, '/api/sessions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: sessionName, start: true }),
-      });
-    }
-    if (!r.ok && r.status !== 409 && r.status !== 422) {
-      const txt = await r.text().catch(() => '');
-      return res.status(400).json({ error: `تعذر تشغيل جلسة واتساب (${r.status}) ${txt.slice(0, 100)}` });
-    }
-    res.json({ ok: true });
+    await setAppSetting('whatsapp_provider', 'native');
+    const st = await waService.requestQr();
+    res.json({ ok: true, ...st });
   } catch (e) {
-    res.status(500).json({ error: `تعذر الاتصال بحاوية WAHA: ${e.message}` });
+    res.status(500).json({ error: e.message || 'تعذر تجهيز رمز QR' });
   }
 });
 
-app.get('/api/admin/whatsapp/qr', authRequired, adminOnly, async (_req, res) => {
+app.post('/api/admin/whatsapp/pair', authRequired, adminOnly, async (req, res) => {
   try {
-    const cfg = await getWhatsAppConfig();
-    if (cfg.provider !== 'waha' || !cfg.apiUrl) {
-      return res.status(400).json({ error: 'بوابة WAHA غير مفعّلة' });
-    }
-    const session = encodeURIComponent(cfg.session || 'default');
-    let r = await wahaFetch(cfg, `/api/${session}/auth/qr`, {
-      headers: { Accept: 'image/png' },
-      timeoutMs: 12000,
-    });
-    if (r.status === 404) {
-      r = await wahaFetch(cfg, `/api/sessions/${session}/auth/qr`, {
-        headers: { Accept: 'image/png' },
-        timeoutMs: 12000,
-      });
-    }
-    const ct = r.headers.get('content-type') || '';
-    if (!r.ok || !ct.includes('image/')) {
-      return res.status(409).json({ error: 'رمز QR غير جاهز بعد — انتظر ثوانٍ ثم أعد المحاولة' });
-    }
-    const buf = Buffer.from(await r.arrayBuffer());
-    res.setHeader('Content-Type', ct);
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-    res.send(buf);
+    await setAppSetting('whatsapp_provider', 'native');
+    const phone = req.body && req.body.phone;
+    const st = await waService.requestPairing(phone);
+    res.json({ ok: true, ...st });
   } catch (e) {
-    res.status(503).json({ error: `تعذر جلب رمز QR: ${e.message}` });
+    res.status(400).json({ error: e.message || 'تعذر استخراج كود الربط' });
   }
 });
 
 app.post('/api/admin/whatsapp/logout', authRequired, adminOnly, async (_req, res) => {
   try {
-    const cfg = await getWhatsAppConfig();
-    if (cfg.provider !== 'waha' || !cfg.apiUrl) {
-      return res.status(400).json({ error: 'بوابة WAHA غير مفعّلة' });
-    }
-    const session = encodeURIComponent(cfg.session || 'default');
-    await wahaFetch(cfg, `/api/sessions/${session}/logout`, { method: 'POST' }).catch(() => {});
-    await wahaFetch(cfg, `/api/sessions/${session}/stop`, { method: 'POST' }).catch(() => {});
+    await waService.logout();
     res.json({ ok: true });
   } catch (e) {
     res.status(500).json({ error: e.message });
@@ -1664,6 +1593,7 @@ async function start() {
   await initDb();
   await migrate();
   setupWebPush();
+  waService.initOnBoot();
 
   if (process.env.NODE_ENV === 'production' && !process.env.JWT_SECRET) {
     console.warn('⚠ تحذير: يُفضّل تعيين المتغير البيئي JWT_SECRET بقيمة سرية عشوائية في بيئة الإنتاج.');
@@ -1679,6 +1609,7 @@ async function start() {
   const shutdown = (signal) => {
     console.log(`\nإيقاف الخادم (${signal})...`);
     clearInterval(reminderTimer);
+    waService.close();
     for (const set of sseClients.values()) {
       for (const res of set) {
         try {

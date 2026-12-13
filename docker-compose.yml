@@ -15,27 +15,8 @@ services:
       - DATA_DIR=/app/data
       - JWT_SECRET=${JWT_SECRET:-todo-office-secret-2026}
       - COOKIE_SECURE=${COOKIE_SECURE:-false}
-      - WHATSAPP_PROVIDER=${WHATSAPP_PROVIDER:-waha}
-      - WHATSAPP_API_URL=${WHATSAPP_API_URL:-http://waha:3000}
-      - WHATSAPP_API_KEY=${WHATSAPP_API_KEY:-maktab-wa-key-2026}
-      - WHATSAPP_SESSION=${WHATSAPP_SESSION:-default}
     volumes:
       - todo_data:/app/data
-    depends_on:
-      - waha
-
-  waha:
-    image: devlikeapro/waha:latest
-    container_name: todo-office-waha
-    restart: unless-stopped
-    environment:
-      - WAHA_API_KEY=${WHATSAPP_API_KEY:-maktab-wa-key-2026}
-      - WHATSAPP_START_SESSION=default
-      - WHATSAPP_RESTART_ALL_SESSIONS=true
-      - WAHA_PRINT_QR=false
-    volumes:
-      - waha_sessions:/app/.sessions
 
 volumes:
   todo_data:
-  waha_sessions:
